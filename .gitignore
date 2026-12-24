@@ -1,0 +1,14 @@
+# secrets and local files
+.env
+.venv/
+__pycache__/
+*.pyc
+
+# photos of pages he tests with stay off the public repo
+test-pages/
+*.jpg
+*.jpeg
+*.png
+
+# os noise
+.DS_Store
