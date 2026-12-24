@@ -16,6 +16,8 @@
 
   var CFG = {
     covMin: 0.45,                // page must fill at least this much of the frame
+    fillMin: 0.60,               // bright region must be roughly rectangular
+    tiltFillMin: 0.80,           // and this rectangular before its angle is trusted
     tiltMax: 10,                 // degrees off square
     brightMin: 70,               // mean luma, 0-255
     blindMin: 25,                // below this nothing on the page is visible
@@ -192,9 +194,11 @@
 
     var threshold = otsu(luma);
     var region = largestRegion(luma, w, h, threshold);
-    var coverage = 0, tilt = 0, aspect = 1;
+    var coverage = 0, tilt = 0, aspect = 1, fill = 0;
     if (region) {
       coverage = region.count / n;
+      var boxArea = (region.maxX - region.minX + 1) * (region.maxY - region.minY + 1);
+      fill = boxArea > 0 ? region.count / boxArea : 0;
       var cx = region.sx / region.count, cy = region.sy / region.count;
       var mu20 = region.sxx / region.count - cx * cx;
       var mu02 = region.syy / region.count - cy * cy;
@@ -205,7 +209,7 @@
       aspect = Math.sqrt(big / small);
     }
     return { mean: mean, glare: glareFrac, coverage: coverage, tilt: tilt,
-             aspect: aspect, motion: motion };
+             aspect: aspect, fill: fill, motion: motion };
   }
 
   // Which single thing should be said now. Order matters: fix the shot before
@@ -217,8 +221,11 @@
     // merge into one bright region, and a cue the reader cannot satisfy would
     // leave them stuck. A page that fills the frame is accepted and read.
     if (m.coverage < CFG.covMin) return 'closer';       // distance before brightness:
+    if (m.fill < CFG.fillMin) return 'closer';          // bright blob is not page shaped
     if (m.mean < CFG.brightMin) return 'light';
-    if (Math.abs(m.tilt) > CFG.tiltMax) return 'straight';
+    // Tilt is only trusted for a page-shaped region: on a blank wall or a
+    // half-lit desk the "angle" is noise and the cue would be a lie.
+    if (m.fill >= CFG.tiltFillMin && Math.abs(m.tilt) > CFG.tiltMax) return 'straight';
     if (m.motion > CFG.motionMax) return 'still';
     return null;                                        // nothing wrong
   }
