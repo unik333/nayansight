@@ -16,9 +16,9 @@
 
   var CFG = {
     covMin: 0.45,                // page must fill at least this much of the frame
-    covMax: 0.96,                // more than this and the page edges are cut off
     tiltMax: 10,                 // degrees off square
     brightMin: 70,               // mean luma, 0-255
+    blindMin: 25,                // below this nothing on the page is visible
     glareMax: 0.15,              // fraction of pixels at or near white
     motionMax: 6,                // mean absolute frame-to-frame change, 0-255
     holdMs: 900,                 // conditions must hold this long before the shot
@@ -32,7 +32,6 @@
   var CUE_TEXT = {
     open: 'Camera on. Hold the page in front of the camera.',
     closer: 'Bring the page a little closer.',
-    back: 'Hold the page a little further away.',
     light: 'It is too dark. Turn towards the light.',
     glare: 'Too much light is falling on the page. Move a little.',
     still: 'Keep the phone still.',
@@ -43,7 +42,7 @@
     giveup: 'Three tries. Use the phone camera app instead.'
   };
 
-  var CUE_ORDER = ['open', 'closer', 'back', 'light', 'glare', 'still', 'straight',
+  var CUE_ORDER = ['open', 'closer', 'light', 'glare', 'still', 'straight',
                    'shutter', 'retry', 'reading', 'giveup'];
 
   var cues = {};                 // key -> object URL
@@ -212,10 +211,13 @@
   // Which single thing should be said now. Order matters: fix the shot before
   // complaining about the hand.
   function decide(m) {
-    if (m.mean < CFG.brightMin) return 'light';
+    if (m.mean < CFG.blindMin) return 'light';          // nothing visible at all
     if (m.glare > CFG.glareMax) return 'glare';
-    if (m.coverage < CFG.covMin) return 'closer';
-    if (m.coverage > CFG.covMax) return 'back';
+    // No "move back" cue on purpose: on a white table the page and the table
+    // merge into one bright region, and a cue the reader cannot satisfy would
+    // leave them stuck. A page that fills the frame is accepted and read.
+    if (m.coverage < CFG.covMin) return 'closer';       // distance before brightness:
+    if (m.mean < CFG.brightMin) return 'light';
     if (Math.abs(m.tilt) > CFG.tiltMax) return 'straight';
     if (m.motion > CFG.motionMax) return 'still';
     return null;                                        // nothing wrong
