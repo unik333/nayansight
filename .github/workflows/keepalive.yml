@@ -1,0 +1,25 @@
+name: keepalive
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wake the Render service
+        run: |
+          set -e
+          url="https://telugu-page-reader.onrender.com/healthz"
+          for i in 1 2 3; do
+            code=$(curl -s -o body.json -w '%{http_code}' --max-time 90 "$url" || true)
+            echo "attempt $i: HTTP $code"
+            cat body.json 2>/dev/null || true
+            echo
+            if [ "$code" = "200" ]; then exit 0; fi
+            sleep 30
+          done
+          echo "service did not answer 200" >&2
+          exit 1
