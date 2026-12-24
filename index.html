@@ -78,18 +78,19 @@ input.addEventListener('change', async () => {
   const file = input.files && input.files[0];
   if (!file) return;
   try {
+    if (window.Guided) window.Guided.stop();
     await processFile(file);
   } finally {
     input.value = '';
   }
 });
 
-// One path for both the guided capture and the camera app: a photo goes in,
-// the page is read aloud, or the failure comes back to the caller.
-async function processFile(file) {
+// Two steps, because guided capture needs them apart: fetch the page, then
+// decide whether it is worth reading aloud. A shot with almost no text goes
+// back to the camera instead of being played.
+async function fetchPage(file) {
   try {
     stopPlayback(true);
-    if (window.Guided) window.Guided.stop();
     out.textContent = '';
     say('Sending the photo. This takes up to 30 seconds.');
     const photo = await shrink(file);
@@ -98,22 +99,34 @@ async function processFile(file) {
     const res = await fetch('/api/read', { method: 'POST', body: form });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || ('Server said ' + res.status));
-    out.textContent = data.text.trim();
-    chunks = data.chunks || [];
-    index = 0;
-    cache = new Map();
-    say('Page read in ' + data.seconds + ' seconds. Reading it aloud now.');
-    startBtn.hidden = true;
-    fallbackLabel.hidden = true;
-    againBtn.hidden = false;
-    stopBtn.hidden = false;
-    resumeBtn.hidden = true;
-    if (chunks.length) play();
     return { ok: true, data };
   } catch (err) {
     say('Could not read the page. ' + err.message);
     return { ok: false, error: err };
   }
+}
+window.fetchPage = fetchPage;
+
+function presentPage(data) {
+  out.textContent = (data.text || '').trim();
+  chunks = data.chunks || [];
+  index = 0;
+  cache = new Map();
+  announced = false;
+  say('Page read in ' + data.seconds + ' seconds. Reading it aloud now.');
+  startBtn.hidden = true;
+  fallbackLabel.hidden = true;
+  againBtn.hidden = false;
+  stopBtn.hidden = false;
+  resumeBtn.hidden = true;
+  if (chunks.length) play();
+}
+window.presentPage = presentPage;
+
+async function processFile(file) {
+  const result = await fetchPage(file);
+  if (result.ok) presentPage(result.data);
+  return result;
 }
 window.processFile = processFile;
 
