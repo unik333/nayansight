@@ -31,6 +31,7 @@ MAX_UPLOAD_BYTES = 12_000_000
 # Public defaults. A deployment can override both without touching this file.
 TTS_MODEL = os.environ.get("TTS_MODEL", "bulbul:v4-flash").strip()
 TTS_SPEAKER = os.environ.get("TTS_SPEAKER", "kavitha_te_narration").strip()
+MIN_CHUNK = 80
 MAX_CHUNK = 480  # the expressive model takes 500 characters per request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -169,7 +170,20 @@ def split_for_speech(text, limit=MAX_CHUNK):
                 buffer = sentence
         if buffer:
             chunks.append(buffer)
-    return chunks
+    # A page number or a stray heading can land in a chunk of its own, and the
+    # reader then says "six" and waits for a tap. Merge short chunks into a
+    # neighbour whenever the per-request limit allows.
+    merged = []
+    for chunk in chunks:
+        if (
+            merged
+            and (len(chunk) < MIN_CHUNK or len(merged[-1]) < MIN_CHUNK)
+            and len(merged[-1]) + len(chunk) + 1 <= limit
+        ):
+            merged[-1] = merged[-1] + " " + chunk
+        else:
+            merged.append(chunk)
+    return merged
 
 
 def start_parse(image, filename, content_type):
