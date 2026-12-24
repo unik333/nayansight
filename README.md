@@ -1,18 +1,16 @@
----
-title: Telugu Page Reader
-emoji: 📖
-colorFrom: yellow
-colorTo: red
-sdk: gradio
-app_port: 7860
-pinned: false
----
-
 # Telugu Page Reader
 
 Point a cheap Android phone at a printed Telugu page. It reads the page out loud
 in Telugu, and you can stop and continue where you left off. No app to install,
 no account to make.
+
+**Live: https://telugu-page-reader.onrender.com**
+
+It runs on Render's free tier, which sleeps. After 15 minutes with no visitors the
+service spins down, and the next visitor waits about 50 seconds while it wakes up.
+That is Render's free tier, not the app: once the page is open, reading a page takes
+about 7 seconds and the audio starts in under a second. If you are showing this to
+someone, open the link a minute beforehand.
 
 Built for the Sarvam Year-End Hackathon, 25 to 30 December 2026. Track: Beta Testers.
 
@@ -59,9 +57,8 @@ export SARVAM_API_KEY=your_key_here
 python app.py
 ```
 
-The app is plain Starlette, not FastAPI, because a Gradio Space already installs
-Starlette and pinning FastAPI fights the version Gradio needs. That is why the
-requirements file is two lines.
+The app is plain Starlette, not FastAPI: Starlette is the whole dependency, and
+FastAPI would add nothing here. Four packages in total.
 
 Open http://localhost:7860. On a phone, the camera opens from the big button.
 To test without the browser, run the parser on a photo you already have:
@@ -83,6 +80,23 @@ python scripts/try_parse.py path/to/page.jpg
 Render, free web service, no card. `render.yaml` describes it: build
 `pip install -r requirements.txt`, start `python app.py`, health check `/healthz`,
 and three environment variables (`SARVAM_API_KEY`, `TTS_MODEL`, `TTS_SPEAKER`).
+
+The live service was created from Render's "Public Git Repository" tab rather than a
+connected GitHub account, so a push does not redeploy on its own: after pushing, use
+Manual Deploy, Deploy latest commit. The live instance runs
+`uvicorn app:app --host 0.0.0.0 --port $PORT`, which is the same server `python app.py`
+starts.
+
+### Sleeping on the free tier
+
+Render's free web services spin down after 15 minutes without a request. The next
+request then waits for a cold start of about 50 seconds before the page appears. The
+app keeps nothing in memory between requests, so a wake loses nothing but time.
+
+`.github/workflows/keepalive.yml` pings `/healthz` every 10 minutes, which keeps the
+service awake during the hackathon week at no cost. GitHub's scheduler can run a few
+minutes late and pauses the schedule after 60 days of repository inactivity; if a
+demo matters, open the link first anyway.
 
 Hugging Face was tried first and does not work for this app: compute Spaces need a
 paid plan, and the free ZeroGPU slot only accepts a Gradio app that declares a GPU
