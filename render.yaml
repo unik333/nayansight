@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: telugu-page-reader
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python app.py
+    healthCheckPath: /healthz
+    envVars:
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: TTS_MODEL
+        sync: false
+      - key: TTS_SPEAKER
+        value: kavitha_te_narration
