@@ -20,7 +20,7 @@ import zipfile
 
 import requests
 from starlette.applications import Starlette
-from starlette.responses import FileResponse, JSONResponse, StreamingResponse
+from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
 API = "https://api.sarvam.ai"
@@ -35,6 +35,25 @@ MIN_CHUNK = 80
 MAX_CHUNK = 480  # the expressive model takes 500 characters per request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+# Spoken cues for guided capture. Short, one instruction at a time, in the same
+# voice as the reading itself: the clips are generated on first request with the
+# deployment's own speech model and voice, then kept in memory.
+CUE_TEXT = {
+    "open": "కెమెరా ఆన్ అయింది. పేజీని కెమెరా ముందు పట్టుకోండి.",
+    "closer": "పేజీని కొంచెం దగ్గరగా తీసుకురండి.",
+    "back": "పేజీని కొంచెం దూరంగా పట్టుకోండి.",
+    "light": "వెలుతురు సరిపోతలేదు. వెలుతురు ఉన్న వైపు తిరగండి.",
+    "glare": "వెలుతురు ఎక్కువ పడుతోంది. కొంచెం జరిగి పట్టుకోండి.",
+    "still": "ఫోన్ కదపకుండా స్థిరంగా పట్టుకోండి.",
+    "straight": "పేజీ వంకరగా ఉంది. నిటారుగా పట్టుకోండి.",
+    "shutter": "బాగుంది. ఫోటో తీస్తున్నాను.",
+    "retry": "ఈ ఫోటోలో పాఠ్యం సరిగా రాలేదు. మళ్ళీ ప్రయత్నిస్తాను.",
+    "reading": "పేజీ చదువుతున్నాను. కొంచెం సేపు ఆగండి.",
+    "giveup": "మూడు సార్లు ప్రయత్నించాను. ఫోన్ కెమెరా యాప్ వాడండి.",
+}
+CUE_CACHE = {}
+
 
 
 class Fail(Exception):
@@ -63,6 +82,39 @@ async def healthz(request):
 
 async def index(request):
     return FileResponse(os.path.join(HERE, "index.html"))
+
+
+async def guided_js(request):
+    return FileResponse(os.path.join(HERE, "guided.js"), media_type="text/javascript")
+
+
+async def cue(request):
+    """One short spoken instruction for guided capture, generated once."""
+    key = request.path_params.get("key", "")
+    text = CUE_TEXT.get(key)
+    if not text:
+        raise Fail(404, "No such cue.")
+    audio = CUE_CACHE.get(key)
+    if audio is None:
+        upstream = requests.post(
+            f"{API}/text-to-speech/stream",
+            headers=headers(),
+            json={
+                "text": text,
+                "language_code": "te-IN",
+                "model": TTS_MODEL,
+                "speaker": TTS_SPEAKER,
+                "output_audio_codec": "mp3",
+            },
+            timeout=60,
+        )
+        if upstream.status_code != 200:
+            check(upstream)
+            raise Fail(502, "That cue could not be generated.")
+        audio = upstream.content
+        CUE_CACHE[key] = audio
+    return Response(audio, media_type="audio/mpeg",
+                    headers={"Cache-Control": "public, max-age=86400"})
 
 
 async def read_page(request):
@@ -272,6 +324,8 @@ async def fail(request, exc):
 app = Starlette(
     routes=[
         Route("/", index),
+        Route("/guided.js", guided_js),
+        Route("/api/cue/{key}", cue, methods=["GET"]),
         Route("/healthz", healthz),
         Route("/api/read", read_page, methods=["POST"]),
         Route("/api/speak", speak, methods=["POST"]),
