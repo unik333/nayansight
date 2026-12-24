@@ -303,12 +303,13 @@
       var blob = await captureBlob();
       var file = new File([blob], 'page.jpg', { type: 'image/jpeg' });
       speakCue('reading', true);
-      var result = await window.processFile(file);
+      var result = await window.fetchPage(file);
       if (result && result.ok && looksLikeAPage(result.data && result.data.text)) {
         attempt = 0;
-        stopCamera();
+        stopCamera();                            // camera off before the voice starts
         busy = false;
-        return;                                  // the page is being read aloud
+        window.presentPage(result.data);         // the page is read aloud
+        return;
       }
       attempt++;
       if (attempt >= CFG.maxAttempts) {
@@ -322,13 +323,11 @@
       goodSince = 0;
       lastFrame = null;
       busy = false;
-      setTimeout(loop, 1200);                    // camera is still open
-      return;
+      return;                                    // the loop is still running
     } catch (err) {
       busy = false;
       speakCue('retry', true);
       goodSince = 0;
-      setTimeout(loop, 1200);
     }
   }
 
