@@ -16,12 +16,51 @@ Built for the Sarvam Year-End Hackathon, 25 to 30 December 2026. Track: Beta Tes
 
 ## What works today
 
-- Take a photo of a printed Telugu page in the browser.
+- Guided capture: the page is found in the camera view and the phone takes the
+  photo itself when the shot is good, so nothing has to be aimed.
 - Sarvam Document AI Parse turns the page into Telugu text.
 - The text is split into paragraphs and spoken with Sarvam text to speech,
   streamed, one paragraph playing while the next one is generated.
 - Stop and Continue.
+- A photo that comes back with almost no text is spoken as a failure and the
+  camera reopens, three times, then it offers the phone's own camera app.
 - The page says, in words a screen reader announces, that the voice is AI generated.
+
+## Guided capture
+
+A blind reader cannot aim a camera at a page. So the phone looks instead. It
+watches the camera view about eight times a second, says one short instruction
+at a time in Telugu, and presses the shutter itself when the shot is good.
+
+Each instruction is a real audio clip, generated once with the same voice that
+reads the page and cached on the server, so a cue is heard at once and costs
+nothing to repeat.
+
+| Cue | When it is said |
+| --- | --- |
+| "hold the page in front of the camera" | the camera opens |
+| "more light" | mean brightness under 25, or under 70 once the page is close enough |
+| "too much light, move a little" | more than 15% of the frame is blown out |
+| "come closer" | the page fills less than 45% of the frame, or the bright region is not page shaped |
+| "hold it square" | the page is more than 10 degrees off square |
+| "keep the phone still" | the frame is changing by more than 6/255 between frames |
+| "that is good, taking the photo" | all of the above held for 900 ms |
+| "that photo had almost no text, let us try again" | Parse returned fewer than 20 Telugu characters |
+
+Two deliberate omissions:
+
+- **No "move back" cue.** On a white table the page and the table merge into one
+  bright region, and a cue the reader cannot satisfy would leave them stuck with
+  no way to read anything. A page that fills the frame is accepted and read.
+- **No blur gate.** Sharpness measured on a downscaled frame is not reliable
+  across page textures: an aged, grainy page reads as sharp even when blurred,
+  while a clean modern page reads as soft when it is perfectly sharp. The
+  honest judge of a blurred photo is the text that comes back, so a bad shot is
+  caught after Parse and retried rather than guessed at before.
+
+Thresholds were measured at 320 pixel analysis width, on a 1955 printed Telugu
+page and its synthetic variants: blurred, darkened, rotated 9 degrees, shrunk to
+a quarter of the frame on a dark background, and overexposed.
 
 Measured on a real 1955 printed Telugu page: 6.7 seconds from photo to text,
 under one second to the first audio of the first paragraph, 75 seconds of audio
@@ -143,10 +182,18 @@ of this size came to well under a rupee. Both come out of the same credit balanc
 ## What we have not tested
 
 - Built against blind-reader constraints, validated with sighted testers only.
-- The camera is the weakest link: aiming a phone at a page without sight is a real
-  problem and we have not solved it yet.
 - No session with a blind reader yet. Next step: 30 minutes, three tasks, one person.
 - Only flat, well-lit pages have been tried. No shadow, no curved page, no night photo.
+- Guided capture has been run end to end in desktop Chrome with a canvas standing
+  in for the camera, not on a phone. The analysis, the auto-shutter, the upload
+  and the three-try retry loop are all verified there; the camera itself, the
+  handshake of a real hand, and the cue audio on a phone speaker are not.
+- The "keep the phone still" cue has never fired for real: a still frame cannot
+  shake, so it could only be tested by a phone in a hand.
+- An upside-down page is not detected. Parse usually returns little text for one,
+  which the retry loop catches, but not always.
+- iOS is untested. The camera in a web page works from iOS 14.3, but the guided
+  loop has only been run in Chrome.
 
 ## Credits
 
