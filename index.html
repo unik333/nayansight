@@ -338,6 +338,13 @@ stopBtn.addEventListener('click', () => {
 resumeBtn.addEventListener('click', () => {
   stopBtn.hidden = false;
   resumeBtn.hidden = true;
+  // Stop only pauses: the same audio is still loaded at the place it stopped,
+  // so Continue carries on from there instead of asking for the paragraph again.
+  if (audio && !audio.ended) {
+    say('Continuing from where you stopped.');
+    audio.play().catch(() => { audio = null; play(); });
+    return;
+  }
   say('Continuing.');
   play();
 });
@@ -386,10 +393,17 @@ recapBtn.addEventListener('click', async () => {
 });
 
 function stopPlayback(reset) {
-  if (audio) { audio.pause(); audio = null; }
-  cache.forEach(url => URL.revokeObjectURL(url));
-  cache = new Map();
-  if (reset) index = 0;
+  // A plain Stop keeps the audio and its position so Continue can resume it;
+  // only Read another page (reset) throws the page away.
+  if (audio) {
+    audio.pause();
+    if (reset) audio = null;
+  }
+  if (reset) {
+    cache.forEach(url => URL.revokeObjectURL(url));
+    cache = new Map();
+    index = 0;
+  }
 }
 
 function prefetch(i) {
