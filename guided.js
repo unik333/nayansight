@@ -28,6 +28,7 @@
   };
 
   var CUE_TEXT = {
+    start: 'Tap once anywhere to start. The camera opens by itself. Point it at the page.',
     open: 'Camera on. Point it at the page.',
     shutter: 'That is good. Taking the photo.',
     retry: 'That photo had almost no text. Hold the phone a little further away. Trying again.',
@@ -38,8 +39,8 @@
     dark: 'It is dark. Turn towards the light.'
   };
 
-  var CUE_ORDER = ['open', 'shutter', 'retry', 'reading', 'giveup', 'welcome_back',
-                   'camera_blocked', 'dark'];
+  var CUE_ORDER = ['start', 'open', 'shutter', 'retry', 'reading', 'giveup',
+                   'welcome_back', 'camera_blocked', 'dark'];
 
   var cues = {};
   var cueAudio = null;
@@ -265,6 +266,10 @@
     } catch (err) {
       speakCue('camera_blocked', true);
       if (window.showFallback) window.showFallback();
+      if (window.onCameraFailed) {
+        window.onCameraFailed('The camera did not open. ' + (err && err.message ? err.message : ''));
+      }
+      running = false;
       return;
     }
     video.srcObject = stream;
@@ -273,15 +278,9 @@
     running = true;
     busy = false;
     startedAt = Date.now();
+    if (window.onCameraReady) window.onCameraReady();
     speakCue('open', true);
     setTimeout(loop, 300);
-  }
-
-  function offerContinue() {
-    // A saved position wins over opening the camera: carrying on is the more
-    // likely thing wanted, and a stray shot of a desk would only confuse.
-    speakCue('welcome_back', true);
-    if (window.showContinueLast) window.showContinueLast();
   }
 
   var loadCuesOnce = null;
@@ -298,14 +297,12 @@
         start();
       });
     }
-    if (window.hasSavedProgress && window.hasSavedProgress()) {
-      offerContinue();
-    } else {
-      start();
-    }
+    // The page owns the first tap and the saved-place offer; this file only
+    // runs the camera once it is asked to.
     window.Guided = {
       start: start,
       stop: stopCamera,
+      speak: function (key) { speakCue(key, true); },
       analyze: function (imageEl) {
         var w = ANALYSIS_W, h = Math.round(imageEl.naturalHeight * (w / imageEl.naturalWidth));
         canvas.width = w; canvas.height = h;
