@@ -305,10 +305,37 @@ async function play() {
     });
     await audio.play();
   } catch (err) {
+    if (err && err.name === 'NotAllowedError') {
+      // Chrome refuses audio until the page has been touched. The camera opens
+      // without a tap, so this is the one place the reader has to touch the
+      // screen, and it is said out loud and buzzed, not just shown.
+      say('The phone is holding the voice back. Tap anywhere on the screen once and it will start.');
+      if (navigator.vibrate) { try { navigator.vibrate([120, 80, 120]); } catch (e) {} }
+      armTapToPlay();
+      return;
+    }
     say('Could not read this paragraph. ' + err.message);
     stopBtn.hidden = true;
     resumeBtn.hidden = false;
   }
+}
+
+let tapArmed = false;
+function armTapToPlay() {
+  if (tapArmed) return;
+  tapArmed = true;
+  const fire = () => {
+    document.removeEventListener('pointerdown', fire, true);
+    document.removeEventListener('click', fire, true);
+    document.removeEventListener('keydown', fire, true);
+    document.removeEventListener('touchstart', fire, true);
+    tapArmed = false;
+    play();
+  };
+  document.addEventListener('pointerdown', fire, true);
+  document.addEventListener('click', fire, true);
+  document.addEventListener('keydown', fire, true);
+  document.addEventListener('touchstart', fire, true);
 }
 
 // Keep the upload small and the text sharp: longest edge 1600px, JPEG.
