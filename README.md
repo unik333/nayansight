@@ -28,52 +28,43 @@ Built for the Sarvam Year-End Hackathon, 25 to 30 December 2026. Track: Beta Tes
 
 ## Guided capture
 
-A blind reader cannot aim a camera at a page. So the phone looks instead. It
-watches the camera view about eight times a second, says one short instruction
-at a time in Telugu, and presses the shutter itself when the shot is good.
+A blind reader cannot aim a camera at a page, and the first version proved the
+lesson the hard way: it judged the shot before taking it, said "come closer" no
+matter how close the book got, and never took a picture at all. So the shutter
+rule is now deliberately dumb.
 
-Each instruction is a real audio clip, generated once with the same voice that
-reads the page and cached on the server, so a cue is heard at once and costs
-nothing to repeat.
+1. The camera opens by itself when the page loads. No tap. If the browser blocks
+   the camera, it says so out loud and shows a Read a page button instead.
+2. It says one line: point it at the page.
+3. It takes the photo when the frame has been steady for one second, or after
+   five seconds regardless of steadiness. Nothing about brightness, distance or
+   tilt can stop the shutter. Being dark is the only thing it mentions, and only
+   as advice.
+4. The text decides whether the shot was any good. Fewer than 20 Telugu
+   characters back from Parse and it says "that photo had almost no text, hold
+   the phone a little further away, trying again" and shoots again, up to three
+   times, then offers the phone's own camera app.
 
-| Cue | When it is said |
-| --- | --- |
-| "hold the page in front of the camera" | the camera opens |
-| "more light" | mean brightness under 25, or under 70 once the page is close enough |
-| "too much light, move a little" | more than 15% of the frame is blown out |
-| "come closer" | the page fills less than 45% of the frame, or the bright region is not page shaped |
-| "hold it square" | the page is more than 10 degrees off square |
-| "keep the phone still" | the frame is changing by more than 6/255 between frames |
-| "that is good, taking the photo" | all of the above held for 900 ms |
-| "that photo had almost no text, let us try again" | Parse returned fewer than 20 Telugu characters |
+Every cue is a real audio clip in the same voice that reads the page, generated
+once on the server and cached, so a cue is heard at once and costs nothing to
+repeat.
 
-Two deliberate omissions:
+### Remembering the place
 
-- **No "move back" cue.** On a white table the page and the table merge into one
-  bright region, and a cue the reader cannot satisfy would leave them stuck with
-  no way to read anything. A page that fills the frame is accepted and read.
-- **No blur gate.** Sharpness measured on a downscaled frame is not reliable
-  across page textures: an aged, grainy page reads as sharp even when blurred,
-  while a clean modern page reads as soft when it is perfectly sharp. The
-  honest judge of a blurred photo is the text that comes back, so a bad shot is
-  caught after Parse and retried rather than guessed at before.
+The paragraph the reader is on is kept on the device, so closing the browser and
+coming back does not lose the page. On the next open it says so and offers
+"Continue from last time", which picks up at the same paragraph. A saved place
+older than seven days is dropped.
 
-Thresholds were measured at 320 pixel analysis width, on a 1955 printed Telugu
-page and its synthetic variants: blurred, darkened, rotated 9 degrees, shrunk to
-a quarter of the frame on a dark background, and overexposed.
+"What did I just read" repeats the last paragraph or two, pausing the reading
+and picking it up again afterwards.
 
-Measured on a real 1955 printed Telugu page: 6.7 seconds from photo to text,
-under one second to the first audio of the first paragraph, 75 seconds of audio
-for the whole page.
+### The one tap that cannot be avoided
 
-## Early access model
-
-The deployment can run Sarvam's latest text to speech model, which Sarvam shared
-with hackathon participants before public launch. Its name is withheld at
-Sarvam's request and appears nowhere in this repo: the model comes from the
-`TTS_MODEL` environment variable, and the default here is the public model
-`bulbul:v4-flash`. Anyone cloning this repo gets a working app on the public
-model. Our deployment sets the other one as a secret.
+Chrome refuses to play audio until the page has been touched. The camera opens
+without a tap, but the voice may not. When that happens the page says "the phone
+is holding the voice back, tap anywhere once" and buzzes, and the first touch
+anywhere starts it. Everything after that runs hands free.
 
 ## How it works
 
@@ -185,11 +176,13 @@ of this size came to well under a rupee. Both come out of the same credit balanc
 - No session with a blind reader yet. Next step: 30 minutes, three tasks, one person.
 - Only flat, well-lit pages have been tried. No shadow, no curved page, no night photo.
 - Guided capture has been run end to end in desktop Chrome with a canvas standing
-  in for the camera, not on a phone. The analysis, the auto-shutter, the upload
-  and the three-try retry loop are all verified there; the camera itself, the
-  handshake of a real hand, and the cue audio on a phone speaker are not.
-- The "keep the phone still" cue has never fired for real: a still frame cannot
-  shake, so it could only be tested by a phone in a hand.
+  in for the camera, not on a phone: auto start, the steady-or-five-second
+  shutter, the upload, the three-try retry loop, the remembered place and the
+  repeat-last-paragraph button are all verified there. The camera itself, and the
+  cue audio on a phone speaker, are not.
+- The steady check has never seen a real hand shake: a canvas stream does not
+  wobble, so it took the one second path every time. On a phone the five second
+  path may be the common one, which is fine, but it is untested.
 - An upside-down page is not detected. Parse usually returns little text for one,
   which the retry loop catches, but not always.
 - iOS is untested. The camera in a web page works from iOS 14.3, but the guided
