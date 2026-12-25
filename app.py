@@ -1,4 +1,4 @@
-"""Telugu Page Reader: photo of a printed Telugu page in, spoken Telugu out.
+"""NayanSight: photo of a printed page in, spoken page out, in the reader's language.
 
 Pipeline: Sarvam Document AI Parse reads the page, the text is split into
 chunks under the speech model's per-request limit, and each chunk is streamed
@@ -25,7 +25,7 @@ from starlette.applications import Starlette
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-BUILD = "4"
+BUILD = "5"
 
 # The eleven languages Sarvam speech and translation both cover.
 TTS_LANGS = ["te-IN", "hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
@@ -47,6 +47,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # voice as the reading itself: the clips are generated on first request with the
 # deployment's own speech model and voice, then kept in memory.
 CUE_TEXT = {
+    "privacy": "పేజీ ఫోటోలు చదివి వినిపించడానికి సర్వమ్‌కు పంపబడతాయి.",
     "start": "ప్రారంభించడానికి స్క్రీన్ మీద ఎక్కడైనా ఒకసారి నొక్కండి. కెమెరా తనంతట తానే తెరుచుకుంటుంది. పేజీని కెమెరా ముందు పట్టుకోండి.",
     "open": "కెమెరా ఆన్ అయింది. పేజీని కెమెరా ముందు పట్టుకోండి.",
     "shutter": "బాగుంది. ఫోటో తీస్తున్నాను.",
@@ -585,8 +586,8 @@ try:
     except Exception:  # not on ZeroGPU hardware
         _gpu_ping = None
 
-    with gr.Blocks(title="Telugu Page Reader") as _demo:
-        gr.Markdown("Telugu Page Reader")
+    with gr.Blocks(title="NayanSight") as _demo:
+        gr.Markdown("NayanSight")
         if _gpu_ping is not None:
             _ping = gr.Button("ping")
             _ping.click(_gpu_ping, None, None)

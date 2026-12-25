@@ -28,6 +28,7 @@
   };
 
   var CUE_TEXT = {
+    privacy: 'పేజీ ఫోటోలు చదివి వినిపించడానికి సర్వమ్‌కు పంపబడతాయి.',
     start: 'Tap once anywhere to start. The camera opens by itself. Point it at the page.',
     open: 'Camera on. Point it at the page.',
     shutter: 'That is good. Taking the photo.',
@@ -39,7 +40,7 @@
     dark: 'It is dark. Turn towards the light.'
   };
 
-  var CUE_ORDER = ['start', 'open', 'shutter', 'retry', 'reading', 'giveup',
+  var CUE_ORDER = ['privacy', 'start', 'open', 'shutter', 'retry', 'reading', 'giveup',
                    'welcome_back', 'camera_blocked', 'dark'];
 
   var cues = {};
@@ -257,13 +258,40 @@
 
   /* ---------- start ---------- */
 
+  /* The notice, spoken, before the camera opens. The photo is on its way to
+   * Sarvam the moment the shutter fires, so the reader has to hear this first.
+   * It rides on the same single tap: no extra button, no second confirmation. */
+  function playNotice() {
+    return new Promise(function (resolve) {
+      var done = false;
+      var finish = function () { if (done) return; done = true; resolve(); };
+      var url = cues['privacy'];
+      if (!url) { finish(); return; }
+      try {
+        stopCues();
+        cueAudio = new Audio(url);
+        cueAudio.onended = finish;
+        cueAudio.onerror = finish;
+        var p = cueAudio.play();
+        if (p && p.then) p.then(null, finish);
+      } catch (e) { finish(); return; }
+      setTimeout(finish, 7000);   // a stuck clip must not hold the camera shut
+    });
+  }
+
   async function start() {
     if (!video) return;
+    await loadCuesOnce;
+    if (window.setStatus) window.setStatus(CUE_TEXT.privacy);
+    await playNotice();
+    return startCamera();
+  }
+
+  async function startCamera() {
     attempt = 0;
     steadySince = 0;
     lastFrame = null;
     if (window.setStatus) window.setStatus('Starting the camera.');
-    await loadCuesOnce;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
