@@ -1,66 +1,63 @@
 /* Guided capture for a reader who cannot see the screen.
  *
- * The phone looks at the page, works out what is wrong with the shot, and says
- * one short thing at a time ("come closer", "hold still"). When the page fills
- * enough of the frame, is straight, bright and still, it takes the photo by
- * itself. If the page comes back with almost no text, it says so and goes back
- * to the camera instead of reading nonsense.
+ * The camera opens by itself and the phone takes the photo on its own, so a
+ * blind reader never has to aim or tap. The rules are deliberately dumb: wait
+ * for the frame to be steady for a second, or shoot after five seconds anyway.
+ * Judging the shot before taking it was tried and failed on a real phone: the
+ * coverage gate said "come closer" no matter how close the book got, and it
+ * never took a picture at all.
  *
- * Every number in CFG was measured; see the note at the top of README.md.
+ * What decides whether a shot was any good is the text that comes back. Too
+ * little Telugu and it says so, asks for the phone to be held a little further
+ * away, and shoots again.
  */
 
 (function () {
   'use strict';
 
-  var ANALYSIS_W = 320;          // frames are analysed at this width
+  var ANALYSIS_W = 320;
 
   var CFG = {
-    covMin: 0.45,                // page must fill at least this much of the frame
-    fillMin: 0.60,               // bright region must be roughly rectangular
-    tiltFillMin: 0.80,           // and this rectangular before its angle is trusted
-    tiltMax: 10,                 // degrees off square
-    brightMin: 70,               // mean luma, 0-255
-    blindMin: 25,                // below this nothing on the page is visible
-    glareMax: 0.15,              // fraction of pixels at or near white
+    steadyMs: 1000,              // frame must be this still before the shot
+    maxWaitMs: 5000,             // or shoot anyway, this long after the camera opened
     motionMax: 6,                // mean absolute frame-to-frame change, 0-255
-    holdMs: 900,                 // conditions must hold this long before the shot
-    cueGapMs: 2200,              // minimum gap between two spoken cues
+    darkMean: 25,                // advisory only: nothing is visible at all
     analysisIntervalMs: 120,     // about 8 frames a second
+    cueGapMs: 2000,
     maxAttempts: 3
   };
 
-  // Telugu cue text lives on the server with the audio; this is the same text
-  // for the visible status line, which a screen reader also announces.
   var CUE_TEXT = {
-    open: 'Camera on. Hold the page in front of the camera.',
-    closer: 'Bring the page a little closer.',
-    light: 'It is too dark. Turn towards the light.',
-    glare: 'Too much light is falling on the page. Move a little.',
-    still: 'Keep the phone still.',
-    straight: 'The page is crooked. Hold it square to the phone.',
+    open: 'Camera on. Point it at the page.',
     shutter: 'That is good. Taking the photo.',
-    retry: 'That photo had almost no text. Let us try again.',
+    retry: 'That photo had almost no text. Hold the phone a little further away. Trying again.',
     reading: 'Reading the page. Please wait.',
-    giveup: 'Three tries. Use the phone camera app instead.'
+    giveup: 'Three tries. Use the phone camera app instead.',
+    welcome_back: 'Last time you stopped part way through a page. Press Continue from last time to carry on, or Read a page for a new page.',
+    camera_blocked: 'The camera did not open by itself. Press Read a page.',
+    dark: 'It is dark. Turn towards the light.'
   };
 
-  var CUE_ORDER = ['open', 'closer', 'light', 'glare', 'still', 'straight',
-                   'shutter', 'retry', 'reading', 'giveup'];
+  var CUE_ORDER = ['open', 'shutter', 'retry', 'reading', 'giveup', 'welcome_back',
+                   'camera_blocked', 'dark'];
 
-  var cues = {};                 // key -> object URL
+  var cues = {};
   var cueAudio = null;
+  var pendingCue = null;         // a cue that autoplay refused to play
+  var gestureArmed = false;
 
   var video = null;
   var canvas = null;
   var ctx = null;
   var stream = null;
   var running = false;
-  var lastFrame = null;          // Float32Array of the previous luma frame
-  var goodSince = 0;
+  var busy = false;
+  var lastFrame = null;
+  var steadySince = 0;
+  var startedAt = 0;
   var lastCueAt = 0;
   var lastCueKey = '';
   var attempt = 0;
-  var busy = false;              // a capture or a parse is in flight
 
   /* ---------- cues ---------- */
 
@@ -73,6 +70,33 @@
     }));
   }
 
+  function armGesture() {
+    if (gestureArmed) return;
+    gestureArmed = true;
+    var fire = function () {
+      document.removeEventListener('pointerdown', fire, true);
+      document.removeEventListener('keydown', fire, true);
+      document.removeEventListener('touchstart', fire, true);
+      if (pendingCue) { var k = pendingCue; pendingCue = null; playCueAudio(k); }
+    };
+    document.addEventListener('pointerdown', fire, true);
+    document.addEventListener('keydown', fire, true);
+    document.addEventListener('touchstart', fire, true);
+  }
+
+  function playCueAudio(key) {
+    var url = cues[key];
+    if (!url) return;
+    try {
+      if (cueAudio) cueAudio.pause();
+      cueAudio = new Audio(url);
+      var p = cueAudio.play();
+      if (p && p.catch) {
+        p.catch(function () { pendingCue = key; armGesture(); });
+      }
+    } catch (e) { /* the status line still carries the words */ }
+  }
+
   function speakCue(key, force) {
     var now = Date.now();
     if (!force) {
@@ -82,20 +106,14 @@
     lastCueAt = now;
     lastCueKey = key;
     if (CUE_TEXT[key] && window.setStatus) window.setStatus(CUE_TEXT[key]);
-    var url = cues[key];
-    if (!url) return;
-    try {
-      if (cueAudio) { cueAudio.pause(); }
-      cueAudio = new Audio(url);
-      cueAudio.play().catch(function () {});
-    } catch (e) { /* audio is a nicety; the status line still speaks */ }
+    playCueAudio(key);
   }
 
   function stopCues() {
     if (cueAudio) { cueAudio.pause(); cueAudio = null; }
   }
 
-  /* ---------- frame analysis ---------- */
+  /* ---------- frame analysis (motion only) ---------- */
 
   function lumaFromVideo() {
     var vw = video.videoWidth, vh = video.videoHeight;
@@ -114,76 +132,11 @@
     return { luma: out, w: w, h: h };
   }
 
-  function otsu(a) {
-    var hist = new Uint32Array(256);
-    for (var i = 0; i < a.length; i++) {
-      var v = a[i] | 0;
-      hist[v < 0 ? 0 : v > 255 ? 255 : v]++;
-    }
-    var total = a.length, sumAll = 0;
-    for (var t = 0; t < 256; t++) sumAll += t * hist[t];
-    var sumB = 0, wB = 0, best = -1, thr = 127;
-    for (t = 0; t < 256; t++) {
-      wB += hist[t];
-      if (!wB) continue;
-      var wF = total - wB;
-      if (!wF) break;
-      sumB += t * hist[t];
-      var mB = sumB / wB, mF = (sumAll - sumB) / wF;
-      var between = wB * wF * (mB - mF) * (mB - mF);
-      if (between > best) { best = between; thr = t; }
-    }
-    return thr;
-  }
-
-  // Largest connected bright region: the page. Iterative flood fill so a full
-  // frame cannot blow the stack on a phone.
-  function largestRegion(luma, w, h, threshold) {
-    var seen = new Uint8Array(w * h);
-    var stack = new Int32Array(w * h);
-    var best = null, bestCount = 0;
-    for (var start = 0; start < luma.length; start++) {
-      if (seen[start] || luma[start] <= threshold) continue;
-      var top = 0, count = 0;
-      stack[top++] = start;
-      seen[start] = 1;
-      var minX = w, maxX = -1, minY = h, maxY = -1;
-      var sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
-      while (top > 0) {
-        var idx = stack[--top];
-        var y = (idx / w) | 0, x = idx - y * w;
-        count++;
-        sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-        if (x > 0) { var l = idx - 1; if (!seen[l] && luma[l] > threshold) { seen[l] = 1; stack[top++] = l; } }
-        if (x < w - 1) { var r = idx + 1; if (!seen[r] && luma[r] > threshold) { seen[r] = 1; stack[top++] = r; } }
-        if (y > 0) { var u = idx - w; if (!seen[u] && luma[u] > threshold) { seen[u] = 1; stack[top++] = u; } }
-        if (y < h - 1) { var d = idx + w; if (!seen[d] && luma[d] > threshold) { seen[d] = 1; stack[top++] = d; } }
-      }
-      if (count > bestCount) {
-        bestCount = count;
-        best = { count: count, minX: minX, maxX: maxX, minY: minY, maxY: maxY,
-                 sx: sx, sy: sy, sxx: sxx, syy: syy, sxy: sxy };
-      }
-    }
-    return best;
-  }
-
   function analyze(frame) {
-    var luma = frame.luma, w = frame.w, h = frame.h;
-    var n = luma.length, sum = 0, glare = 0;
-    for (var i = 0; i < n; i++) {
-      var v = luma[i];
-      sum += v;
-      if (v >= 250) glare++;
-    }
+    var luma = frame.luma, n = luma.length;
+    var sum = 0;
+    for (var i = 0; i < n; i++) sum += luma[i];
     var mean = sum / n;
-    var glareFrac = glare / n;
-
-    // Frame-to-frame change, the cheapest honest sign of a shaking hand.
     var motion = 0;
     if (lastFrame && lastFrame.length === n) {
       var diff = 0;
@@ -191,43 +144,7 @@
       motion = diff / n;
     }
     lastFrame = luma;
-
-    var threshold = otsu(luma);
-    var region = largestRegion(luma, w, h, threshold);
-    var coverage = 0, tilt = 0, aspect = 1, fill = 0;
-    if (region) {
-      coverage = region.count / n;
-      var boxArea = (region.maxX - region.minX + 1) * (region.maxY - region.minY + 1);
-      fill = boxArea > 0 ? region.count / boxArea : 0;
-      var cx = region.sx / region.count, cy = region.sy / region.count;
-      var mu20 = region.sxx / region.count - cx * cx;
-      var mu02 = region.syy / region.count - cy * cy;
-      var mu11 = region.sxy / region.count - cx * cy;
-      var angle = 0.5 * Math.atan2(2 * mu11, mu20 - mu02) * 180 / Math.PI;
-      tilt = ((angle + 45) % 90 + 90) % 90 - 45;      // 0 means square
-      var big = Math.max(mu20, mu02), small = Math.max(1e-6, Math.min(mu20, mu02));
-      aspect = Math.sqrt(big / small);
-    }
-    return { mean: mean, glare: glareFrac, coverage: coverage, tilt: tilt,
-             aspect: aspect, fill: fill, motion: motion };
-  }
-
-  // Which single thing should be said now. Order matters: fix the shot before
-  // complaining about the hand.
-  function decide(m) {
-    if (m.mean < CFG.blindMin) return 'light';          // nothing visible at all
-    if (m.glare > CFG.glareMax) return 'glare';
-    // No "move back" cue on purpose: on a white table the page and the table
-    // merge into one bright region, and a cue the reader cannot satisfy would
-    // leave them stuck. A page that fills the frame is accepted and read.
-    if (m.coverage < CFG.covMin) return 'closer';       // distance before brightness:
-    if (m.fill < CFG.fillMin) return 'closer';          // bright blob is not page shaped
-    if (m.mean < CFG.brightMin) return 'light';
-    // Tilt is only trusted for a page-shaped region: on a blank wall or a
-    // half-lit desk the "angle" is noise and the cue would be a lie.
-    if (m.fill >= CFG.tiltFillMin && Math.abs(m.tilt) > CFG.tiltMax) return 'straight';
-    if (m.motion > CFG.motionMax) return 'still';
-    return null;                                        // nothing wrong
+    return { mean: mean, motion: motion };
   }
 
   /* ---------- capture ---------- */
@@ -264,32 +181,30 @@
       stream = null;
     }
     if (video) {
-      video.pause();
+      try { video.pause(); } catch (e) {}
       video.hidden = true;
       video.srcObject = null;
     }
     lastFrame = null;
+    steadySince = 0;
   }
 
-  async function loop() {
+  function loop() {
     if (!running) return;
-    if (busy) { setTimeout(loop, CFG.analysisIntervalMs); return; }
-    if (!video.videoWidth) { setTimeout(loop, CFG.analysisIntervalMs); return; }
-
-    var frame = lumaFromVideo();
-    if (frame) {
-      var m = analyze(frame);
-      var cue = decide(m);
-      if (cue) {
-        goodSince = 0;
-        speakCue(cue);
-      } else {
-        if (!goodSince) goodSince = Date.now();
-        if (Date.now() - goodSince >= CFG.holdMs) {
-          goodSince = 0;
-          await takeShot();
-        }
-      }
+    if (busy || !video.videoWidth) { setTimeout(loop, CFG.analysisIntervalMs); return; }
+    var m = analyze(lumaFromVideo());
+    var now = Date.now();
+    if (m.motion > CFG.motionMax) {
+      steadySince = 0;
+    } else if (!steadySince) {
+      steadySince = now;
+    }
+    if (m.mean < CFG.darkMean) speakCue('dark');       // advice only, never a gate
+    var steady = steadySince && (now - steadySince >= CFG.steadyMs);
+    var waited = now - startedAt >= CFG.maxWaitMs;
+    if (steady || waited) {
+      steadySince = 0;
+      takeShot();
     }
     setTimeout(loop, CFG.analysisIntervalMs);
   }
@@ -306,9 +221,9 @@
       var result = await window.fetchPage(file);
       if (result && result.ok && looksLikeAPage(result.data && result.data.text)) {
         attempt = 0;
-        stopCamera();                            // camera off before the voice starts
+        stopCamera();
         busy = false;
-        window.presentPage(result.data);         // the page is read aloud
+        window.presentPage(result.data, 0);       // the page is read aloud
         return;
       }
       attempt++;
@@ -320,14 +235,16 @@
         return;
       }
       speakCue('retry', true);
-      goodSince = 0;
+      steadySince = 0;
       lastFrame = null;
+      startedAt = Date.now();                     // a fresh five second window
       busy = false;
-      return;                                    // the loop is still running
+      return;
     } catch (err) {
       busy = false;
       speakCue('retry', true);
-      goodSince = 0;
+      steadySince = 0;
+      startedAt = Date.now();
     }
   }
 
@@ -336,11 +253,9 @@
   async function start() {
     if (!video) return;
     attempt = 0;
-    goodSince = 0;
+    steadySince = 0;
     lastFrame = null;
     if (window.setStatus) window.setStatus('Starting the camera.');
-    // The four cues that matter before the first frame are already loading;
-    // waiting for them here means the first thing heard is not silence.
     await loadCuesOnce;
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -348,10 +263,7 @@
         audio: false
       });
     } catch (err) {
-      if (window.setStatus) {
-        window.setStatus('The camera did not open. ' + (err && err.message ? err.message : '') +
-                         ' Use the phone camera app instead.');
-      }
+      speakCue('camera_blocked', true);
       if (window.showFallback) window.showFallback();
       return;
     }
@@ -360,8 +272,16 @@
     try { await video.play(); } catch (e) {}
     running = true;
     busy = false;
+    startedAt = Date.now();
     speakCue('open', true);
-    setTimeout(loop, 400);
+    setTimeout(loop, 300);
+  }
+
+  function offerContinue() {
+    // A saved position wins over opening the camera: carrying on is the more
+    // likely thing wanted, and a stray shot of a desk would only confuse.
+    speakCue('welcome_back', true);
+    if (window.showContinueLast) window.showContinueLast();
   }
 
   var loadCuesOnce = null;
@@ -378,9 +298,15 @@
         start();
       });
     }
+    if (window.hasSavedProgress && window.hasSavedProgress()) {
+      offerContinue();
+    } else {
+      start();
+    }
     window.Guided = {
+      start: start,
+      stop: stopCamera,
       analyze: function (imageEl) {
-        // Test hook: run the real analysis over a still image.
         var w = ANALYSIS_W, h = Math.round(imageEl.naturalHeight * (w / imageEl.naturalWidth));
         canvas.width = w; canvas.height = h;
         ctx.drawImage(imageEl, 0, 0, w, h);
@@ -390,12 +316,9 @@
           luma[i] = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
         }
         lastFrame = null;
-        var m = analyze({ luma: luma, w: w, h: h });
-        m.cue = decide(m);
-        return m;
+        return analyze({ luma: luma, w: w, h: h });
       },
-      config: CFG,
-      stop: stopCamera
+      config: CFG
     };
   }
 
