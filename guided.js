@@ -63,8 +63,9 @@
   /* ---------- cues ---------- */
 
   function loadCues() {
+    var lang = (window.currentLang && window.currentLang()) || 'te-IN';
     return Promise.all(CUE_ORDER.map(function (key) {
-      return fetch('/api/cue/' + key)
+      return fetch('/api/cue/' + key + '?lang=' + encodeURIComponent(lang))
         .then(function (res) { return res.ok ? res.blob() : null; })
         .then(function (blob) { if (blob) cues[key] = URL.createObjectURL(blob); })
         .catch(function () { /* a missing cue falls back to the status text */ });
@@ -302,6 +303,7 @@
     window.Guided = {
       start: start,
       stop: stopCamera,
+      reloadCues: function () { stopCues(); loadCues(); },
       speak: function (key) { speakCue(key, true); },
       analyze: function (imageEl) {
         var w = ANALYSIS_W, h = Math.round(imageEl.naturalHeight * (w / imageEl.naturalWidth));
