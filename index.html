@@ -31,17 +31,19 @@
 </head>
 <body>
 <h1>Telugu Page Reader</h1>
-<p>Point the phone at a printed Telugu page. It finds the page, tells you how to
-hold it, takes the photo itself, and reads the page out loud in Telugu.</p>
+<p>Point the phone at a printed Telugu page. The camera opens by itself, takes
+the photo when the page is still, and reads it out loud in Telugu.</p>
 
+<video id="preview" playsinline muted autoplay hidden aria-label="Camera preview"></video>
+
+<button class="big" id="continueLast" type="button" hidden>Continue from last time</button>
 <button class="big" id="start" type="button">Read a page</button>
-<video id="preview" playsinline muted hidden aria-label="Camera preview"></video>
-
+<button class="big" id="recap" type="button" hidden>What did I just read</button>
 <button class="big" id="stop" type="button" hidden>Stop reading</button>
 <button class="big" id="resume" type="button" hidden>Continue reading</button>
 <button class="big" id="again" type="button" hidden>Read another page</button>
 
-<p id="status" role="status" aria-live="polite">Ready.</p>
+<p id="status" role="status" aria-live="polite">Starting.</p>
 
 <label class="big small" id="fallback" for="camera" hidden>Use the phone camera app instead</label>
 <input class="visually-hidden" id="camera" type="file" accept="image/*" capture="environment">
@@ -58,9 +60,14 @@ const stopBtn = document.getElementById('stop');
 const resumeBtn = document.getElementById('resume');
 const againBtn = document.getElementById('again');
 const startBtn = document.getElementById('start');
+const recapBtn = document.getElementById('recap');
+const continueLastBtn = document.getElementById('continueLast');
 const fallbackLabel = document.getElementById('fallback');
 const statusLine = document.getElementById('status');
 const out = document.getElementById('text');
+
+const SAVE_KEY = 'telugu-page-reader.progress.v1';
+const SAVE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 let chunks = [];
 let index = 0;
@@ -71,8 +78,52 @@ let announced = false;
 function say(message) { statusLine.textContent = message; }
 window.setStatus = say;
 
-function showFallback() { fallbackLabel.hidden = false; }
+function showFallback() { fallbackLabel.hidden = false; startBtn.hidden = false; }
 window.showFallback = showFallback;
+
+function showContinueLast() {
+  continueLastBtn.hidden = false;
+  continueLastBtn.focus();
+}
+
+/* ---------- remembered position ---------- */
+
+function readSaved() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const saved = JSON.parse(raw);
+    if (!saved || !Array.isArray(saved.chunks) || !saved.chunks.length) return null;
+    if (!saved.savedAt || Date.now() - saved.savedAt > SAVE_MAX_AGE_MS) return null;
+    return saved;
+  } catch (e) { return null; }
+}
+
+function saveProgress(i) {
+  if (!chunks.length) return;
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      chunks: chunks, index: i, savedAt: Date.now()
+    }));
+  } catch (e) { /* private mode, full storage: reading still works */ }
+}
+
+function hasSavedProgress() {
+  const saved = readSaved();
+  return !!(saved && (saved.index > 0 || saved.chunks.length > 1));
+}
+window.hasSavedProgress = hasSavedProgress;
+
+continueLastBtn.addEventListener('click', () => {
+  const saved = readSaved();
+  continueLastBtn.hidden = true;
+  if (!saved) { startBtn.hidden = false; say('There is nothing saved. Press Read a page.'); return; }
+  if (window.Guided) window.Guided.stop();
+  presentPage({ text: saved.chunks.join('\n\n'), chunks: saved.chunks, seconds: 0 }, saved.index);
+  say('Carrying on from paragraph ' + (saved.index + 1) + ' of ' + saved.chunks.length + '.');
+});
+
+/* ---------- reading ---------- */
 
 input.addEventListener('change', async () => {
   const file = input.files && input.files[0];
@@ -107,25 +158,30 @@ async function fetchPage(file) {
 }
 window.fetchPage = fetchPage;
 
-function presentPage(data) {
+function presentPage(data, startAt) {
   out.textContent = (data.text || '').trim();
   chunks = data.chunks || [];
-  index = 0;
+  index = Math.max(0, Math.min(startAt || 0, Math.max(0, chunks.length - 1)));
   cache = new Map();
   announced = false;
-  say('Page read in ' + data.seconds + ' seconds. Reading it aloud now.');
+  if (data.seconds) {
+    say('Page read in ' + data.seconds + ' seconds. Reading it aloud now.');
+  }
   startBtn.hidden = true;
+  continueLastBtn.hidden = true;
   fallbackLabel.hidden = true;
   againBtn.hidden = false;
+  recapBtn.hidden = !chunks.length;
   stopBtn.hidden = false;
   resumeBtn.hidden = true;
+  saveProgress(index);
   if (chunks.length) play();
 }
 window.presentPage = presentPage;
 
 async function processFile(file) {
   const result = await fetchPage(file);
-  if (result.ok) presentPage(result.data);
+  if (result.ok) presentPage(result.data, 0);
   return result;
 }
 window.processFile = processFile;
@@ -153,8 +209,39 @@ againBtn.addEventListener('click', () => {
   againBtn.hidden = true;
   stopBtn.hidden = true;
   resumeBtn.hidden = true;
+  recapBtn.hidden = true;
+  continueLastBtn.hidden = true;
   startBtn.hidden = false;
-  say('Ready. Press Read a page.');
+  say('Ready. Press Read a page, or just point the phone at a page.');
+});
+
+// "What did I just read": repeat the last paragraph or two before this point.
+recapBtn.addEventListener('click', async () => {
+  const wasPlaying = !!(audio && !audio.paused);
+  if (wasPlaying) audio.pause();
+  const from = Math.max(0, index - 2);
+  const to = Math.max(from + 1, index);
+  const text = chunks.slice(from, to).join(' ');
+  if (!text) { say('Nothing read yet on this page.'); return; }
+  say('Repeating paragraph ' + (to - from > 1 ? (from + 1) + ' and ' + to : to) + ' of ' + chunks.length + '.');
+  try {
+    const res = await fetch('/api/speak', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text })
+    });
+    if (!res.ok) throw new Error('Speech failed');
+    const url = URL.createObjectURL(await res.blob());
+    const recap = new Audio(url);
+    recap.addEventListener('ended', () => {
+      URL.revokeObjectURL(url);
+      if (wasPlaying && audio) audio.play().catch(() => {});
+    });
+    await recap.play();
+  } catch (err) {
+    say('Could not repeat that. ' + err.message);
+    if (wasPlaying && audio) audio.play().catch(() => {});
+  }
 });
 
 function stopPlayback(reset) {
@@ -183,6 +270,7 @@ async function play() {
     return;
   }
   const i = index;
+  saveProgress(i);
   try {
     let url = cache.get(i);
     if (!url) {
