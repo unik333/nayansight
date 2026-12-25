@@ -28,43 +28,44 @@ Built for the Sarvam Year-End Hackathon, 25 to 30 December 2026. Track: Beta Tes
 
 ## Guided capture
 
-A blind reader cannot aim a camera at a page, and the first version proved the
-lesson the hard way: it judged the shot before taking it, said "come closer" no
-matter how close the book got, and never took a picture at all. So the shutter
-rule is now deliberately dumb.
+A blind reader cannot aim a camera at a page. The first two versions tried to
+judge the shot before taking it and told him to come closer however close the
+book got, so he never got a photo at all. Both of those gates are gone.
 
-1. The camera opens by itself when the page loads. No tap. If the browser blocks
-   the camera, it says so out loud and shows a Read a page button instead.
-2. It says one line: point it at the page.
+What happens now:
+
+1. The page opens as one full-screen control and nothing else, labelled for a
+   screen reader, and the status line announces itself. A tap anywhere on the
+   screen starts it; there is no button to aim at.
+2. The camera opens. It says one line: point it at the page.
 3. It takes the photo when the frame has been steady for one second, or after
-   five seconds regardless of steadiness. Nothing about brightness, distance or
-   tilt can stop the shutter. Being dark is the only thing it mentions, and only
-   as advice.
+   five seconds regardless. Nothing about distance, tilt or brightness can stop
+   the shutter. Darkness is mentioned once as advice, never as a gate.
 4. The text decides whether the shot was any good. Fewer than 20 Telugu
    characters back from Parse and it says "that photo had almost no text, hold
    the phone a little further away, trying again" and shoots again, up to three
    times, then offers the phone's own camera app.
 
-Every cue is a real audio clip in the same voice that reads the page, generated
-once on the server and cached, so a cue is heard at once and costs nothing to
-repeat.
+Every state change is both shown and spoken: the status line is an assertive
+`aria-live` region, and each cue is a real audio clip in the same voice that
+reads the page, generated once on the server and cached.
+
+The page and its script are served `no-store`. A phone that kept an old copy was
+the reason a fixed build looked unchanged on a real device; the footer now shows
+the build number so this cannot be mistaken again.
 
 ### Remembering the place
 
-The paragraph the reader is on is kept on the device, so closing the browser and
-coming back does not lose the page. On the next open it says so and offers
+The paragraph the reader is on is kept on the device. Reopening the page offers
 "Continue from last time", which picks up at the same paragraph. A saved place
-older than seven days is dropped.
-
-"What did I just read" repeats the last paragraph or two, pausing the reading
-and picking it up again afterwards.
+older than seven days is dropped. "What did I just read" repeats the last
+paragraph or two, pausing the reading and resuming it afterwards.
 
 ### The one tap that cannot be avoided
 
-Chrome refuses to play audio until the page has been touched. The camera opens
-without a tap, but the voice may not. When that happens the page says "the phone
-is holding the voice back, tap anywhere once" and buzzes, and the first touch
-anywhere starts it. Everything after that runs hands free.
+Chrome will not start a camera or play audio without a touch. That is why the
+first screen is a single full-screen control: one tap anywhere, and everything
+after it runs hands free.
 
 ## How it works
 
