@@ -18,12 +18,18 @@ import re
 import time
 import zipfile
 
+from PIL import Image
+
 import requests
 from starlette.applications import Starlette
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-BUILD = "3"
+BUILD = "4"
+
+# The eleven languages Sarvam speech and translation both cover.
+TTS_LANGS = ["te-IN", "hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
+             "mr-IN", "od-IN", "pa-IN", "ta-IN"]
 API = "https://api.sarvam.ai"
 KEY = os.environ.get("SARVAM_API_KEY", "").strip()
 TERMINAL = {"completed", "partially_completed", "failed", "rejected"}
@@ -53,6 +59,208 @@ CUE_TEXT = {
 }
 CUE_CACHE = {}
 
+
+
+# ---------------------------------------------------------------------------
+# Page isolation and language
+#
+# Parse reads the whole frame, so anything else in shot comes back as text: a
+# laptop screen, a label, a poster. For a reader that is noise, and it is a
+# privacy problem. So the photo is cropped to the page before it is sent, and
+# lines that cannot be page text are dropped afterwards.
+# ---------------------------------------------------------------------------
+
+INDIC = re.compile("[\u0900-\u097F\u0980-\u09FF\u0A00-\u0A7F\u0A80-\u0AFF"
+                   "\u0B00-\u0B7F\u0B80-\u0BFF\u0C00-\u0C7F\u0C80-\u0CFF"
+                   "\u0D00-\u0D7F]")
+SCRIPT_LANG = [
+    ("\u0900", "\u097F", "hi-IN"), ("\u0980", "\u09FF", "bn-IN"),
+    ("\u0A00", "\u0A7F", "pa-IN"), ("\u0A80", "\u0AFF", "gu-IN"),
+    ("\u0B00", "\u0B7F", "od-IN"), ("\u0B80", "\u0BFF", "ta-IN"),
+    ("\u0C00", "\u0C7F", "te-IN"), ("\u0C80", "\u0CFF", "kn-IN"),
+    ("\u0D00", "\u0D7F", "ml-IN"),
+]
+
+
+def _otsu(hist, total):
+    sum_all = sum(i * hist[i] for i in range(256))
+    sum_b = 0.0
+    w_b = 0
+    best = -1.0
+    thr = 127
+    for t in range(256):
+        w_b += hist[t]
+        if not w_b:
+            continue
+        w_f = total - w_b
+        if not w_f:
+            break
+        sum_b += t * hist[t]
+        m_b = sum_b / w_b
+        m_f = (sum_all - sum_b) / w_f
+        between = w_b * w_f * (m_b - m_f) ** 2
+        if between > best:
+            best = between
+            thr = t
+    return thr
+
+
+def page_box(image_bytes):
+    """Bounding box of the page in a photo, or None when it is not clear."""
+    try:
+        im = Image.open(io.BytesIO(image_bytes)).convert("L")
+    except Exception:
+        return None
+    w, h = im.size
+    sw = 240
+    sh = max(1, int(h * sw / w))
+    small = im.resize((sw, sh), Image.BILINEAR)
+    data = list(small.getdata())
+    hist = [0] * 256
+    for v in data:
+        hist[v] += 1
+    thr = _otsu(hist, len(data))
+    seen = bytearray(sw * sh)
+    best = None
+    best_count = 0
+    for start in range(sw * sh):
+        if seen[start] or data[start] <= thr:
+            continue
+        stack = [start]
+        seen[start] = 1
+        count = 0
+        minx, maxx, miny, maxy = sw, -1, sh, -1
+        while stack:
+            idx = stack.pop()
+            y, x = divmod(idx, sw)
+            count += 1
+            if x < minx: minx = x
+            if x > maxx: maxx = x
+            if y < miny: miny = y
+            if y > maxy: maxy = y
+            if x and not seen[idx - 1] and data[idx - 1] > thr:
+                seen[idx - 1] = 1
+                stack.append(idx - 1)
+            if x + 1 < sw and not seen[idx + 1] and data[idx + 1] > thr:
+                seen[idx + 1] = 1
+                stack.append(idx + 1)
+            if y and not seen[idx - sw] and data[idx - sw] > thr:
+                seen[idx - sw] = 1
+                stack.append(idx - sw)
+            if y + 1 < sh and not seen[idx + sw] and data[idx + sw] > thr:
+                seen[idx + sw] = 1
+                stack.append(idx + sw)
+        if count > best_count:
+            best_count = count
+            best = (minx, miny, maxx, maxy)
+    if not best:
+        return None
+    area = best_count / float(sw * sh)
+    if area < 0.08 or area > 0.94:
+        return None                                  # nothing page shaped to crop to
+    sx = w / float(sw)
+    sy = h / float(sh)
+    pad = 0.02
+    left = max(0, int((best[0] - pad * sw) * sx))
+    top = max(0, int((best[1] - pad * sh) * sy))
+    right = min(w, int((best[2] + 1 + pad * sw) * sx))
+    bottom = min(h, int((best[3] + 1 + pad * sh) * sy))
+    if right - left < w * 0.2 or bottom - top < h * 0.2:
+        return None
+    return (left, top, right, bottom)
+
+
+def crop_to_page(image_bytes):
+    """The photo, cropped to the page when a page is clearly there."""
+    box = page_box(image_bytes)
+    if not box:
+        return image_bytes
+    try:
+        im = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        out = io.BytesIO()
+        im.crop(box).save(out, "JPEG", quality=92)
+        return out.getvalue()
+    except Exception:
+        return image_bytes
+
+
+def dominant_language(text):
+    """Which language the page is in, from the script of the most characters."""
+    counts = {}
+    for low, high, code in SCRIPT_LANG:
+        n = len(re.findall("[%s-%s]" % (low, high), text))
+        if n:
+            counts[code] = n
+    latin = len(re.findall(r"[A-Za-z]", text))
+    if latin:
+        counts["en-IN"] = latin
+    if not counts:
+        return None
+    return max(counts, key=counts.get)
+
+
+def clean_page_text(markdown):
+    """Keep page text only: no headings, no page numbers, no stray labels."""
+    lines = [ln.strip() for ln in markdown.splitlines()]
+    indic = len(INDIC.findall(markdown))
+    latin = len(re.findall(r"[A-Za-z]", markdown))
+    keep = []
+    for line in lines:
+        line = re.sub(r"^#{1,6}\s*", "", line)
+        line = re.sub(r"^[*_>]+\s*", "", line).strip()
+        if not line:
+            keep.append("")
+            continue
+        if not re.search(r"[^\W\d_]", line):
+            continue                                  # digits and punctuation only
+        if indic > latin * 2 and not INDIC.search(line):
+            continue                                  # Latin-only line on an Indic page
+        keep.append(line)
+    text = "\n".join(keep)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def translate_text(text, source, target):
+    """Sarvam translation, whole page in one call per piece."""
+    if not text.strip() or not source or source == target:
+        return text
+    out = []
+    for piece in _split_plain(text, 1800):
+        r = requests.post(
+            f"{API}/translate",
+            headers=headers(),
+            json={"input": piece, "source_language_code": source,
+                  "target_language_code": target},
+            timeout=120,
+        )
+        if r.status_code != 200:
+            check(r)
+            raise Fail(502, "The page could not be translated.")
+        out.append((r.json().get("translated_text") or "").strip())
+    return "\n\n".join(p for p in out if p)
+
+
+def _split_plain(text, limit):
+    pieces = []
+    buf = ""
+    for block in re.split(r"\n\s*\n", text):
+        block = block.strip()
+        if not block:
+            continue
+        if len(block) <= limit and len(buf) + len(block) + 2 <= limit:
+            buf = (buf + "\n\n" + block).strip()
+            continue
+        if buf:
+            pieces.append(buf)
+            buf = ""
+        if len(block) <= limit:
+            buf = block
+        else:
+            for i in range(0, len(block), limit):
+                pieces.append(block[i:i + limit])
+    if buf:
+        pieces.append(buf)
+    return pieces
 
 
 class Fail(Exception):
@@ -100,25 +308,28 @@ async def cue(request):
     text = CUE_TEXT.get(key)
     if not text:
         raise Fail(404, "No such cue.")
-    audio = CUE_CACHE.get(key)
+    lang = (request.query_params.get("lang") or "te-IN").strip()
+    if lang not in TTS_LANGS:
+        lang = "te-IN"
+    audio = CUE_CACHE.get((key, lang))
     if audio is None:
         upstream = requests.post(
             f"{API}/text-to-speech/stream",
             headers=headers(),
             json={
-                "text": text,
-                "language_code": "te-IN",
+                "text": text if lang == "te-IN" else translate_text(text, "te-IN", lang),
+                "language_code": lang,
                 "model": TTS_MODEL,
                 "speaker": TTS_SPEAKER,
                 "output_audio_codec": "mp3",
             },
-            timeout=60,
+            timeout=90,
         )
         if upstream.status_code != 200:
             check(upstream)
             raise Fail(502, "That cue could not be generated.")
         audio = upstream.content
-        CUE_CACHE[key] = audio
+        CUE_CACHE[(key, lang)] = audio
     return Response(audio, media_type="audio/mpeg",
                     headers={"Cache-Control": "public, max-age=86400"})
 
@@ -135,14 +346,29 @@ async def read_page(request):
     if len(image) > MAX_UPLOAD_BYTES:
         raise Fail(413, "That photo is too large. Try again.")
 
+    target = (form.get("lang") or "te-IN").strip()
+    if target not in TTS_LANGS:
+        target = "te-IN"
+
     started = time.time()
-    job_id = start_parse(image, getattr(upload, "filename", None) or "page.jpg",
-                         getattr(upload, "content_type", None) or "image/jpeg")
+    # Crop to the page first: Parse reads the whole frame, and anything else in
+    # shot would otherwise come back as text to be read aloud.
+    page = crop_to_page(image)
+    job_id = start_parse(page, "page.jpg", "image/jpeg")
     status = wait_for_parse(job_id)
     if status not in ("completed", "partially_completed"):
         raise Fail(502, "Sarvam could not read this page. Try again in better light.")
 
-    text = download_text(job_id)
+    raw = download_text(job_id)
+    text = clean_page_text(raw)
+    if not text.strip():
+        raise Fail(502, "No text was found on this page.")
+
+    source = dominant_language(text)
+    translated = False
+    if source and source != target:
+        text = translate_text(text, source, target)
+        translated = True
     if not text.strip():
         raise Fail(502, "No text was found on this page.")
 
@@ -150,6 +376,9 @@ async def read_page(request):
         "text": text,
         "chunks": split_for_speech(text),
         "seconds": round(time.time() - started, 1),
+        "source_language": source,
+        "target_language": target,
+        "translated": translated,
     })
 
 
@@ -170,7 +399,7 @@ async def speak(request):
         headers=headers(),
         json={
             "text": text,
-            "language_code": "te-IN",
+            "language_code": body.get("lang") or "te-IN",
             "model": TTS_MODEL,
             "speaker": TTS_SPEAKER,
             "output_audio_codec": "mp3",
@@ -250,7 +479,6 @@ def start_parse(image, filename, content_type):
         headers=headers(),
         files={"file": (filename, image, content_type)},
         data={
-            "language": "te-IN",
             "content_type": "printed",
             "output_format": "md",
             "auto_orient": "true",
