@@ -23,6 +23,7 @@ from starlette.applications import Starlette
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
+BUILD = "3"
 API = "https://api.sarvam.ai"
 KEY = os.environ.get("SARVAM_API_KEY", "").strip()
 TERMINAL = {"completed", "partially_completed", "failed", "rejected"}
@@ -40,6 +41,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # voice as the reading itself: the clips are generated on first request with the
 # deployment's own speech model and voice, then kept in memory.
 CUE_TEXT = {
+    "start": "ప్రారంభించడానికి స్క్రీన్ మీద ఎక్కడైనా ఒకసారి నొక్కండి. కెమెరా తనంతట తానే తెరుచుకుంటుంది. పేజీని కెమెరా ముందు పట్టుకోండి.",
     "open": "కెమెరా ఆన్ అయింది. పేజీని కెమెరా ముందు పట్టుకోండి.",
     "shutter": "బాగుంది. ఫోటో తీస్తున్నాను.",
     "retry": "ఈ ఫోటోలో పాఠ్యం సరిగా రాలేదు. ఫోన్‌ను కొంచెం దూరంగా పట్టుకోండి. మళ్ళీ ప్రయత్నిస్తాను.",
@@ -71,18 +73,25 @@ async def healthz(request):
     """
     return JSONResponse({
         "ok": True,
+        "build": BUILD,
         "key_present": bool(KEY),
         "speech_model_overridden": TTS_MODEL != "bulbul:v4-flash",
         "speaker": TTS_SPEAKER,
     })
 
 
+# No cache: a phone that kept an old copy of the page was the reason a fixed
+# build looked unchanged on a real device.
+NO_STORE = {"Cache-Control": "no-store, must-revalidate", "Pragma": "no-cache"}
+
+
 async def index(request):
-    return FileResponse(os.path.join(HERE, "index.html"))
+    return FileResponse(os.path.join(HERE, "index.html"), headers=NO_STORE)
 
 
 async def guided_js(request):
-    return FileResponse(os.path.join(HERE, "guided.js"), media_type="text/javascript")
+    return FileResponse(os.path.join(HERE, "guided.js"), media_type="text/javascript",
+                        headers=NO_STORE)
 
 
 async def cue(request):
