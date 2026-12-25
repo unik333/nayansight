@@ -167,13 +167,18 @@
   }
 
   function looksLikeAPage(text) {
+    // Any script counts: the page may be read in the reader's language after
+    // translation, so looking for Telugu characters alone rejected good pages.
     if (!text) return false;
-    var telugu = 0;
+    var letters = 0;
     for (var i = 0; i < text.length; i++) {
       var c = text.charCodeAt(i);
-      if (c >= 0x0C00 && c <= 0x0C7F) telugu++;
+      if ((c >= 0x0C00 && c <= 0x0C7F) || (c >= 0x0900 && c <= 0x0DFF) ||
+          (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A)) {
+        letters++;
+      }
     }
-    return telugu >= 20 && text.trim().length >= 30;
+    return letters >= 20 && text.trim().length >= 30;
   }
 
   function stopCamera() {
