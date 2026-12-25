@@ -24,6 +24,10 @@
              margin: 6px 0; object-fit: cover; }
   #preview[hidden] { display: none; }
   #status { font-weight: 700; font-size: 1.15rem; min-height: 1.6em; }
+  #langrow { display: flex; align-items: center; gap: 10px; margin: 4px 0 12px; }
+  #langrow label { font-size: 1rem; font-weight: 600; }
+  #lang { flex: 1; font: inherit; font-size: 1.1rem; padding: 14px 12px;
+          border: 2px solid #222; border-radius: 12px; background: #fff; color: #111; }
   #disclosure { font-size: 0.95rem; color: #333; border-top: 1px solid #ccc;
                 margin-top: 20px; padding-top: 10px; }
   #text { font-size: 1.3rem; line-height: 1.8; white-space: pre-wrap; }
@@ -57,6 +61,23 @@
 
 <div id="reader">
   <h1>Telugu Page Reader</h1>
+
+  <div id="langrow">
+    <label for="lang">Reading language</label>
+    <select id="lang" aria-label="Reading language">
+      <option value="te-IN" lang="te">తెలుగు · Telugu</option>
+      <option value="hi-IN" lang="hi">हिन्दी · Hindi</option>
+      <option value="en-IN" lang="en">English</option>
+      <option value="bn-IN" lang="bn">বাংলা · Bengali</option>
+      <option value="gu-IN" lang="gu">ગુજરાતી · Gujarati</option>
+      <option value="kn-IN" lang="kn">ಕನ್ನಡ · Kannada</option>
+      <option value="ml-IN" lang="ml">മലയാളം · Malayalam</option>
+      <option value="mr-IN" lang="mr">मराठी · Marathi</option>
+      <option value="od-IN" lang="or">ଓଡ଼ିଆ · Odia</option>
+      <option value="pa-IN" lang="pa">ਪੰਜਾਬੀ · Punjabi</option>
+      <option value="ta-IN" lang="ta">தமிழ் · Tamil</option>
+    </select>
+  </div>
 
   <video id="preview" playsinline muted autoplay hidden aria-label="Camera preview"></video>
 
@@ -94,6 +115,38 @@ const out = document.getElementById('text');
 const startScreen = document.getElementById('startScreen');
 const startBtn = document.getElementById('start');
 const startHint = document.getElementById('startHint');
+
+const LANG_KEY = 'telugu-page-reader.lang.v1';
+const LANGS = {
+  'te-IN': 'తెలుగు', 'hi-IN': 'हिन्दी', 'en-IN': 'English', 'bn-IN': 'বাংলা',
+  'gu-IN': 'ગુજરાતી', 'kn-IN': 'ಕನ್ನಡ', 'ml-IN': 'മലയാളം', 'mr-IN': 'मराठी',
+  'od-IN': 'ଓଡ଼ିଆ', 'pa-IN': 'ਪੰਜਾਬੀ', 'ta-IN': 'தமிழ்'
+};
+const langSelect = document.getElementById('lang');
+
+function currentLang() {
+  return (langSelect && langSelect.value) || 'te-IN';
+}
+window.currentLang = currentLang;
+
+try {
+  const savedLang = localStorage.getItem(LANG_KEY);
+  if (savedLang && LANGS[savedLang]) langSelect.value = savedLang;
+} catch (e) {}
+
+langSelect.addEventListener('change', () => {
+  const lang = currentLang();
+  try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
+  say('Reading language is now ' + LANGS[lang] + '.');
+  if (window.Guided && window.Guided.reloadCues) window.Guided.reloadCues();
+  fetch('/api/speak', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: LANGS[lang], lang: lang })
+  }).then(res => res.ok ? res.blob() : Promise.reject(new Error('no audio')))
+    .then(blob => { const a = new Audio(URL.createObjectURL(blob)); a.play().catch(() => {}); })
+    .catch(() => {});
+});
 
 const SAVE_KEY = 'telugu-page-reader.progress.v1';
 const SAVE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -222,6 +275,7 @@ async function fetchPage(file) {
     const photo = await shrink(file);
     const form = new FormData();
     form.append('file', photo, 'page.jpg');
+    form.append('lang', currentLang());
     const res = await fetch('/api/read', { method: 'POST', body: form });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || ('Server said ' + res.status));
@@ -301,7 +355,7 @@ recapBtn.addEventListener('click', async () => {
     const res = await fetch('/api/speak', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text })
+      body: JSON.stringify({ text: text, lang: currentLang() })
     });
     if (!res.ok) throw new Error('Speech failed');
     const url = URL.createObjectURL(await res.blob());
@@ -329,7 +383,7 @@ function prefetch(i) {
   fetch('/api/speak', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text: chunks[i] })
+    body: JSON.stringify({ text: chunks[i], lang: currentLang() })
   }).then(res => res.ok ? res.blob() : Promise.reject(new Error('Speech failed')))
     .then(blob => { if (!cache.has(i)) cache.set(i, URL.createObjectURL(blob)); })
     .catch(() => {});
@@ -351,7 +405,7 @@ async function play() {
       const res = await fetch('/api/speak', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: chunks[i] })
+        body: JSON.stringify({ text: chunks[i], lang: currentLang() })
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
