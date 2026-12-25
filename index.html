@@ -2,69 +2,98 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
 <title>Telugu Page Reader</title>
 <style>
   :root { color-scheme: light; }
-  body { font-family: system-ui, -apple-system, "Noto Sans Telugu", sans-serif;
-         margin: 0; padding: 20px; max-width: 640px; color: #111; background: #fff; }
-  h1 { font-size: 1.4rem; margin: 0 0 8px; }
+  * { -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; background: #fff; color: #111; }
+  body { font-family: system-ui, -apple-system, "Noto Sans Telugu", sans-serif; }
+  #reader { padding: 18px; max-width: 640px; }
+  h1 { font-size: 1.35rem; margin: 0 0 8px; }
   p { font-size: 1.05rem; line-height: 1.5; }
-  .big { display: block; width: 100%; box-sizing: border-box; padding: 22px;
-         font-size: 1.25rem; margin: 14px 0; border-radius: 14px;
+  .big { display: block; width: 100%; box-sizing: border-box; padding: 20px;
+         font-size: 1.2rem; margin: 12px 0; border-radius: 14px;
          border: 2px solid #222; background: #fff; color: #111;
          text-align: center; cursor: pointer; }
-  .big:focus-visible { outline: 4px solid #0a58ca; outline-offset: 2px; }
+  .big:focus-visible { outline: 4px solid #0a58ca; outline-offset: 3px; }
   .big[hidden] { display: none; }
-  .small { padding: 14px; font-size: 1.05rem; border-style: dashed; }
-  #preview { width: 100%; max-height: 46vh; border-radius: 12px; background: #000;
+  .small { padding: 14px; font-size: 1rem; border-style: dashed; }
+  #preview { width: 100%; max-height: 52vh; border-radius: 12px; background: #000;
              margin: 6px 0; object-fit: cover; }
   #preview[hidden] { display: none; }
-  #status { font-weight: 600; min-height: 1.6em; }
+  #status { font-weight: 700; font-size: 1.15rem; min-height: 1.6em; }
   #disclosure { font-size: 0.95rem; color: #333; border-top: 1px solid #ccc;
-                margin-top: 22px; padding-top: 10px; }
+                margin-top: 20px; padding-top: 10px; }
   #text { font-size: 1.3rem; line-height: 1.8; white-space: pre-wrap; }
+  #build { font-size: 0.75rem; color: #888; margin-top: 8px; }
   .visually-hidden { position: absolute; width: 1px; height: 1px;
                      padding: 0; margin: -1px; overflow: hidden;
                      clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+  /* The first screen is one control and nothing else: a blind reader taps
+     anywhere and the reader starts. */
+  #startScreen { position: fixed; inset: 0; background: #fff; z-index: 10;
+                 display: flex; flex-direction: column; }
+  #startScreen[hidden] { display: none; }
+  #start { flex: 1; width: 100%; border: 0; border-radius: 0; background: #fff;
+           color: #111; font: inherit; font-size: 1.5rem; font-weight: 700;
+           padding: 24px; text-align: center; cursor: pointer; }
+  #start:focus-visible { outline: 6px solid #0a58ca; outline-offset: -8px; }
+  #startHint { margin: 0; padding: 0 24px 28px; font-size: 1rem; color: #333;
+               text-align: center; }
 </style>
 </head>
 <body>
-<h1>Telugu Page Reader</h1>
-<p>Point the phone at a printed Telugu page. The camera opens by itself, takes
-the photo when the page is still, and reads it out loud in Telugu.</p>
 
-<video id="preview" playsinline muted autoplay hidden aria-label="Camera preview"></video>
+<div id="startScreen">
+  <button id="start" type="button"
+          aria-label="Start reading. Tap once anywhere on the screen. The camera opens by itself and reads the page out loud in Telugu.">
+    Tap once to start reading
+  </button>
+  <p id="startHint">Tap anywhere. The camera opens by itself, takes the photo when the page is still, and reads it out loud in Telugu.</p>
+</div>
 
-<button class="big" id="continueLast" type="button" hidden>Continue from last time</button>
-<button class="big" id="start" type="button">Read a page</button>
-<button class="big" id="recap" type="button" hidden>What did I just read</button>
-<button class="big" id="stop" type="button" hidden>Stop reading</button>
-<button class="big" id="resume" type="button" hidden>Continue reading</button>
-<button class="big" id="again" type="button" hidden>Read another page</button>
+<div id="reader">
+  <h1>Telugu Page Reader</h1>
 
-<p id="status" role="status" aria-live="polite">Starting.</p>
+  <video id="preview" playsinline muted autoplay hidden aria-label="Camera preview"></video>
 
-<label class="big small" id="fallback" for="camera" hidden>Use the phone camera app instead</label>
-<input class="visually-hidden" id="camera" type="file" accept="image/*" capture="environment">
+  <button class="big" id="continueLast" type="button" hidden>Continue from last time</button>
+  <button class="big" id="readPage" type="button" hidden>Read a page</button>
+  <button class="big" id="recap" type="button" hidden>What did I just read</button>
+  <button class="big" id="stop" type="button" hidden>Stop reading</button>
+  <button class="big" id="resume" type="button" hidden>Continue reading</button>
+  <button class="big" id="again" type="button" hidden>Read another page</button>
 
-<article id="text" lang="te" aria-label="Text read from the page"></article>
+  <p id="status" role="status" aria-live="assertive" aria-atomic="true">Tap once anywhere to start reading.</p>
 
-<p id="disclosure">
-  The voice you hear is generated by an AI model, not a human reader.
-</p>
+  <label class="big small" id="fallback" for="camera" hidden>Use the phone camera app instead</label>
+  <input class="visually-hidden" id="camera" type="file" accept="image/*" capture="environment">
+
+  <article id="text" lang="te" aria-label="Text read from the page"></article>
+
+  <p id="disclosure">
+    The voice you hear is generated by an AI model, not a human reader.
+  </p>
+  <p id="build">build 3</p>
+</div>
 
 <script>
 const input = document.getElementById('camera');
 const stopBtn = document.getElementById('stop');
 const resumeBtn = document.getElementById('resume');
 const againBtn = document.getElementById('again');
-const startBtn = document.getElementById('start');
 const recapBtn = document.getElementById('recap');
 const continueLastBtn = document.getElementById('continueLast');
+const readPageBtn = document.getElementById('readPage');
 const fallbackLabel = document.getElementById('fallback');
 const statusLine = document.getElementById('status');
 const out = document.getElementById('text');
+const startScreen = document.getElementById('startScreen');
+const startBtn = document.getElementById('start');
+const startHint = document.getElementById('startHint');
 
 const SAVE_KEY = 'telugu-page-reader.progress.v1';
 const SAVE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -74,17 +103,58 @@ let index = 0;
 let audio = null;
 let cache = new Map();   // index -> object URL, filled one chunk ahead
 let announced = false;
+let started = false;
 
 function say(message) { statusLine.textContent = message; }
 window.setStatus = say;
 
-function showFallback() { fallbackLabel.hidden = false; startBtn.hidden = false; }
+function showFallback() { fallbackLabel.hidden = false; }
 window.showFallback = showFallback;
 
-function showContinueLast() {
-  continueLastBtn.hidden = false;
-  continueLastBtn.focus();
+function hideStartScreen() { startScreen.hidden = true; }
+window.onCameraReady = hideStartScreen;
+
+function cameraFailed(message) {
+  startScreen.hidden = false;
+  startHint.textContent = message + ' Tap anywhere to try again.';
+  say(message);
+  fallbackLabel.hidden = false;
 }
+window.onCameraFailed = cameraFailed;
+
+function startReading() {
+  if (started) return;
+  started = true;
+  startScreen.hidden = true;
+  if (hasSavedProgress()) {
+    // Carrying on is the more likely thing wanted, so offer it before the
+    // camera starts and let the reader choose with one button.
+    continueLastBtn.hidden = false;
+    readPageBtn.hidden = false;
+    say('Last time you stopped part way through a page. Press Continue from last time to carry on, or Read a page for a new page.');
+    if (window.Guided) window.Guided.speak('welcome_back');
+    return;
+  }
+  say('Starting the camera.');
+  if (window.Guided) window.Guided.start();
+  else cameraFailed('The reader has not finished loading.');
+}
+
+readPageBtn.addEventListener('click', () => {
+  readPageBtn.hidden = true;
+  continueLastBtn.hidden = true;
+  say('Starting the camera.');
+  if (window.Guided) window.Guided.start();
+});
+window.startReading = startReading;
+
+// One tap anywhere is enough: no aiming at a button.
+['pointerdown', 'click', 'touchstart', 'keydown'].forEach(evt => {
+  document.addEventListener(evt, function (e) {
+    if (!started) { startReading(); }
+  }, true);
+});
+startBtn.addEventListener('click', function (e) { e.stopPropagation(); startReading(); });
 
 /* ---------- remembered position ---------- */
 
@@ -114,10 +184,15 @@ function hasSavedProgress() {
 }
 window.hasSavedProgress = hasSavedProgress;
 
+function showContinueLast() {
+  continueLastBtn.hidden = false;
+}
+window.showContinueLast = showContinueLast;
+
 continueLastBtn.addEventListener('click', () => {
   const saved = readSaved();
   continueLastBtn.hidden = true;
-  if (!saved) { startBtn.hidden = false; say('There is nothing saved. Press Read a page.'); return; }
+  if (!saved) { say('There is nothing saved. Point the phone at a page.'); return; }
   if (window.Guided) window.Guided.stop();
   presentPage({ text: saved.chunks.join('\n\n'), chunks: saved.chunks, seconds: 0 }, saved.index);
   say('Carrying on from paragraph ' + (saved.index + 1) + ' of ' + saved.chunks.length + '.');
@@ -167,7 +242,6 @@ function presentPage(data, startAt) {
   if (data.seconds) {
     say('Page read in ' + data.seconds + ' seconds. Reading it aloud now.');
   }
-  startBtn.hidden = true;
   continueLastBtn.hidden = true;
   fallbackLabel.hidden = true;
   againBtn.hidden = false;
@@ -210,9 +284,8 @@ againBtn.addEventListener('click', () => {
   stopBtn.hidden = true;
   resumeBtn.hidden = true;
   recapBtn.hidden = true;
-  continueLastBtn.hidden = true;
-  startBtn.hidden = false;
-  say('Ready. Press Read a page, or just point the phone at a page.');
+  say('Ready. Point the phone at a page.');
+  if (window.Guided) window.Guided.start();
 });
 
 // "What did I just read": repeat the last paragraph or two before this point.
@@ -306,9 +379,6 @@ async function play() {
     await audio.play();
   } catch (err) {
     if (err && err.name === 'NotAllowedError') {
-      // Chrome refuses audio until the page has been touched. The camera opens
-      // without a tap, so this is the one place the reader has to touch the
-      // screen, and it is said out loud and buzzed, not just shown.
       say('The phone is holding the voice back. Tap anywhere on the screen once and it will start.');
       if (navigator.vibrate) { try { navigator.vibrate([120, 80, 120]); } catch (e) {} }
       armTapToPlay();
