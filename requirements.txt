@@ -2,3 +2,4 @@ requests
 python-multipart
 uvicorn
 starlette
+pillow
