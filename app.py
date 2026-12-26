@@ -25,7 +25,7 @@ from starlette.applications import Starlette
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-BUILD = "7"
+BUILD = "8"
 
 # The eleven languages Sarvam speech and translation both cover.
 TTS_LANGS = ["te-IN", "hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
@@ -74,6 +74,37 @@ CUE_EN = {
     "dark": "It is dark. Turn towards the light.",
 }
 CUE_TEXT_CACHE = {}
+
+# The first thing a new reader needs to know is which language the app will
+# read in, and that they can change it without seeing the screen. It is shown
+# in the opening line and spoken once, on the first run only, right after the
+# privacy notice, so nobody has to go looking for a control they cannot see.
+LANG_EN_NAME = {
+    "te-IN": "Telugu", "hi-IN": "Hindi", "en-IN": "English", "bn-IN": "Bengali",
+    "gu-IN": "Gujarati", "kn-IN": "Kannada", "ml-IN": "Malayalam", "mr-IN": "Marathi",
+    "od-IN": "Odia", "pa-IN": "Punjabi", "ta-IN": "Tamil",
+}
+FIRST_EN = ("Reading in {name}. To change the language, swipe to the language "
+            "button at the top of the screen.")
+FIRST_TEXT_CACHE = {}
+FIRST_CUE_CACHE = {}
+
+
+def first_text(lang):
+    """The opening line: the reader's language, and the same words in English."""
+    if lang not in TTS_LANGS:
+        lang = "en-IN"
+    english = FIRST_EN.format(name=LANG_EN_NAME.get(lang, lang))
+    if lang == "en-IN":
+        return english, english
+    localized = FIRST_TEXT_CACHE.get(lang)
+    if localized is None:
+        try:
+            localized = translate_text(english, "en-IN", lang) or english
+        except Fail:
+            localized = english
+        FIRST_TEXT_CACHE[lang] = localized
+    return localized, english
 
 
 
@@ -371,6 +402,43 @@ async def cue_text(request):
     return JSONResponse({"text": localized, "english": CUE_EN.get(key, ""), "lang": lang})
 
 
+async def first_text_route(request):
+    """The opening line as text, so the screen names the language too."""
+    lang = (request.query_params.get("lang") or "en-IN").strip()
+    localized, english = first_text(lang)
+    return JSONResponse({"text": localized, "english": english, "lang": lang},
+                        headers=NO_STORE)
+
+
+async def first_cue(request):
+    """The opening line as speech, in the reader's language."""
+    lang = (request.query_params.get("lang") or "en-IN").strip()
+    if lang not in TTS_LANGS:
+        lang = "en-IN"
+    audio = FIRST_CUE_CACHE.get(lang)
+    if audio is None:
+        localized, _ = first_text(lang)
+        upstream = requests.post(
+            f"{API}/text-to-speech/stream",
+            headers=headers(),
+            json={
+                "text": localized,
+                "language_code": lang,
+                "model": TTS_MODEL,
+                "speaker": TTS_SPEAKER,
+                "output_audio_codec": "mp3",
+            },
+            timeout=90,
+        )
+        if upstream.status_code != 200:
+            check(upstream)
+            raise Fail(502, "The opening line could not be generated.")
+        audio = upstream.content
+        FIRST_CUE_CACHE[lang] = audio
+    return Response(audio, media_type="audio/mpeg",
+                    headers={"Cache-Control": "public, max-age=86400"})
+
+
 async def read_page(request):
     """Photo in, page text out, already split into speakable chunks."""
     form = await request.form()
@@ -598,6 +666,8 @@ app = Starlette(
         Route("/guided.js", guided_js),
         Route("/api/cue/{key}", cue, methods=["GET"]),
         Route("/api/cue-text/{key}", cue_text, methods=["GET"]),
+        Route("/api/first-text", first_text_route, methods=["GET"]),
+        Route("/api/first-cue", first_cue, methods=["GET"]),
         Route("/healthz", healthz),
         Route("/api/read", read_page, methods=["POST"]),
         Route("/api/speak", speak, methods=["POST"]),

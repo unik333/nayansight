@@ -279,11 +279,45 @@
     });
   }
 
+  /* First run only: which language it will read in, and that swiping to the
+   * control at the top changes it. Rides on the same single tap, after the
+   * privacy notice, before the camera opens. */
+  function playFirstCue() {
+    return new Promise(function (resolve) {
+      var done = false;
+      var finish = function () { if (done) return; done = true; resolve(); };
+      var lang = (window.currentLang && window.currentLang()) || 'en-IN';
+      fetch('/api/first-cue?lang=' + encodeURIComponent(lang))
+        .then(function (r) { return r.ok ? r.blob() : null; })
+        .then(async function (blob) {
+          if (!blob) { finish(); return; }
+          if (window.firstLineAsync) {
+            var line = await window.firstLineAsync();
+            if (line && window.setStatus) window.setStatus('NayanSight. ' + line);
+          }
+          try {
+            stopCues();
+            cueAudio = new Audio(URL.createObjectURL(blob));
+            cueAudio.onended = function () {
+              if (window.markIntroSeen) window.markIntroSeen();
+              finish();
+            };
+            cueAudio.onerror = finish;
+            var p = cueAudio.play();
+            if (p && p.then) p.then(null, finish);
+          } catch (e) { finish(); return; }
+          setTimeout(finish, 9000);
+        })
+        .catch(finish);
+    });
+  }
+
   async function start() {
     if (!video) return;
     await loadCuesOnce;
     if (window.setStatus) window.setStatus(CUE_TEXT.privacy);
     await playNotice();
+    if (window.isFirstRun && window.isFirstRun()) await playFirstCue();
     return startCamera();
   }
 

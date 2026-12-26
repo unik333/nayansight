@@ -123,6 +123,7 @@ const startBtn = document.getElementById('start');
 const startHint = document.getElementById('startHint');
 
 const LANG_KEY = 'telugu-page-reader.lang.v1';
+const INTRO_KEY = 'nayansight.intro.v1';
 const LANGS = {
   'te-IN': 'తెలుగు', 'hi-IN': 'हिन्दी', 'en-IN': 'English', 'bn-IN': 'বাংলা',
   'gu-IN': 'ગુજરાતી', 'kn-IN': 'ಕನ್ನಡ', 'ml-IN': 'മലയാളം', 'mr-IN': 'मराठी',
@@ -130,15 +131,43 @@ const LANGS = {
 };
 const langSelect = document.getElementById('lang');
 
+// Which language to start in. A blind reader should not have to hunt for a
+// control before the app can be used, so the first choice is the phone's own
+// language, mapped onto the eleven we read in. English is the fallback.
+const LANG_BY_PREFIX = {
+  te: 'te-IN', hi: 'hi-IN', en: 'en-IN', bn: 'bn-IN', gu: 'gu-IN', kn: 'kn-IN',
+  ml: 'ml-IN', mr: 'mr-IN', or: 'od-IN', od: 'od-IN', pa: 'pa-IN', ta: 'ta-IN'
+};
+function deviceLang() {
+  const tags = (navigator.languages && navigator.languages.length)
+    ? navigator.languages : [navigator.language || ''];
+  for (const tag of tags) {
+    const head = String(tag || '').toLowerCase().split('-')[0];
+    if (LANG_BY_PREFIX[head]) return LANG_BY_PREFIX[head];
+  }
+  return 'en-IN';
+}
+
+// The opening line is spoken once, on the first run only, so it must not be
+// repeated at every visit. Everything else about the language keeps following
+// the phone until the reader picks one for themselves.
+let introSeen = true;
+try { introSeen = !!localStorage.getItem(INTRO_KEY); } catch (e) {}
+window.isFirstRun = function () { return !introSeen; };
+window.markIntroSeen = function () {
+  introSeen = true;
+  try { localStorage.setItem(INTRO_KEY, '1'); } catch (e) {}
+};
+
 function currentLang() {
-  return (langSelect && langSelect.value) || 'te-IN';
+  return (langSelect && langSelect.value) || 'en-IN';
 }
 window.currentLang = currentLang;
 
 try {
   const savedLang = localStorage.getItem(LANG_KEY);
-  if (savedLang && LANGS[savedLang]) langSelect.value = savedLang;
-} catch (e) {}
+  langSelect.value = (savedLang && LANGS[savedLang]) ? savedLang : deviceLang();
+} catch (e) { langSelect.value = deviceLang(); }
 
 langSelect.addEventListener('change', () => {
   const lang = currentLang();
@@ -148,6 +177,7 @@ langSelect.addEventListener('change', () => {
   if (hint) hint.textContent = 'Tap anywhere. The camera opens by itself and reads the page out loud in ' + LANGS[lang] + '. Page photos are sent to Sarvam to read them aloud.';
   if (window.Guided && window.Guided.reloadCues) window.Guided.reloadCues();
   fetchWaitText(lang);
+  fetchFirstText(lang).then(applyOpeningLine);
   fetch('/api/speak', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -196,6 +226,43 @@ fetch('/healthz').then(r => r.json()).then(d => {
   if (d && d.build) document.getElementById('build').textContent = 'build ' + d.build;
 }).catch(() => {});
 window.setStatus = say;
+
+// The opening line names the language and says how to change it, in the
+// reader's language and in English. It is on the screen from the first moment,
+// so a screen reader reaches it and a sighted helper reads the same thing.
+const FIRST_TEXT = new Map();
+function fetchFirstText(lang) {
+  if (FIRST_TEXT.has(lang)) return Promise.resolve(FIRST_TEXT.get(lang));
+  return fetch('/api/first-text?lang=' + encodeURIComponent(lang))
+    .then(res => res.ok ? res.json() : null)
+    .then(pair => { if (pair && pair.text) FIRST_TEXT.set(lang, pair); return pair; })
+    .catch(() => null);
+}
+function firstLine(pair) {
+  if (!pair || !pair.text) return '';
+  return pair.text + (pair.english && pair.english !== pair.text ? ' ' + pair.english : '');
+}
+window.firstLine = function () {
+  const pair = FIRST_TEXT.get(currentLang());
+  return firstLine(pair);
+};
+window.firstLineAsync = function () {
+  return fetchFirstText(currentLang()).then(firstLine);
+};
+function applyOpeningLine(pair) {
+  const line = firstLine(pair);
+  if (!line) return;
+  const hint = document.getElementById('startHint');
+  if (hint) {
+    hint.textContent = line + ' Tap anywhere. The camera opens by itself, takes the photo when the page is still, and reads it out loud. Page photos are sent to Sarvam to read them aloud.';
+  }
+  startBtn.setAttribute('aria-label',
+    'NayanSight. ' + line + ' Page photos are sent to Sarvam to read them aloud. Start reading: tap once anywhere on the screen. The camera opens by itself and reads the page out loud.');
+  if (!started) {
+    say('NayanSight. ' + line + ' Page photos are sent to Sarvam to read them aloud. Tap once anywhere to start reading.');
+  }
+}
+fetchFirstText(currentLang()).then(applyOpeningLine);
 
 function showFallback() { fallbackLabel.hidden = false; }
 window.showFallback = showFallback;
