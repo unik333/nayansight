@@ -238,19 +238,21 @@ function fetchFirstText(lang) {
     .then(pair => { if (pair && pair.text) FIRST_TEXT.set(lang, pair); return pair; })
     .catch(() => null);
 }
-function firstLine(pair) {
+// Note: a top-level function declaration is a property of window, so this
+// helper must not be called firstLine: window.firstLine below would overwrite
+// it and the call would recurse into itself.
+function openingLine(pair) {
   if (!pair || !pair.text) return '';
   return pair.text + (pair.english && pair.english !== pair.text ? ' ' + pair.english : '');
 }
 window.firstLine = function () {
-  const pair = FIRST_TEXT.get(currentLang());
-  return firstLine(pair);
+  return openingLine(FIRST_TEXT.get(currentLang()));
 };
 window.firstLineAsync = function () {
-  return fetchFirstText(currentLang()).then(firstLine);
+  return fetchFirstText(currentLang()).then(openingLine);
 };
 function applyOpeningLine(pair) {
-  const line = firstLine(pair);
+  const line = openingLine(pair);
   if (!line) return;
   const hint = document.getElementById('startHint');
   if (hint) {
