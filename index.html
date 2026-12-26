@@ -147,6 +147,7 @@ langSelect.addEventListener('change', () => {
   const hint = document.getElementById('startHint');
   if (hint) hint.textContent = 'Tap anywhere. The camera opens by itself and reads the page out loud in ' + LANGS[lang] + '. Page photos are sent to Sarvam to read them aloud.';
   if (window.Guided && window.Guided.reloadCues) window.Guided.reloadCues();
+  fetchWaitText(lang);
   fetch('/api/speak', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -167,6 +168,29 @@ let announced = false;
 let started = false;
 
 function say(message) { statusLine.textContent = message; }
+
+// The screen says what the voice says. While the page is being read the voice
+// speaks the "reading, please wait" cue in the reader's language, so the status
+// line shows that same line and its English meaning, which is also the words a
+// sighted helper standing next to the reader would need.
+const WAIT_TEXT = new Map();
+function fetchWaitText(lang) {
+  if (WAIT_TEXT.has(lang)) return Promise.resolve(WAIT_TEXT.get(lang));
+  return fetch('/api/cue-text/reading?lang=' + encodeURIComponent(lang))
+    .then(res => res.ok ? res.json() : null)
+    .then(pair => { if (pair && pair.text) WAIT_TEXT.set(lang, pair); return pair; })
+    .catch(() => null);
+}
+function waitMessage(pair) {
+  return pair.text + (pair.english ? ' ' + pair.english : '');
+}
+function sayReading() {
+  const lang = currentLang();
+  const known = WAIT_TEXT.get(lang);
+  if (known) { say(waitMessage(known)); return; }
+  say('Reading the page. Please wait.');
+  fetchWaitText(lang).then(pair => { if (pair) say(waitMessage(pair)); });
+}
 
 fetch('/healthz').then(r => r.json()).then(d => {
   if (d && d.build) document.getElementById('build').textContent = 'build ' + d.build;
@@ -285,7 +309,7 @@ async function fetchPage(file) {
   try {
     stopPlayback(true);
     out.textContent = '';
-    say('Sending the photo. This takes up to 30 seconds.');
+    sayReading();
     const photo = await shrink(file);
     const form = new FormData();
     form.append('file', photo, 'page.jpg');

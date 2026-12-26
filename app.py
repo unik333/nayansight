@@ -25,7 +25,7 @@ from starlette.applications import Starlette
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-BUILD = "6"
+BUILD = "7"
 
 # The eleven languages Sarvam speech and translation both cover.
 TTS_LANGS = ["te-IN", "hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
@@ -59,6 +59,21 @@ CUE_TEXT = {
     "dark": "చీకటిగా ఉంది. వెలుతురు ఉన్న వైపు తిరగండి.",
 }
 CUE_CACHE = {}
+
+# The same cues in English, so the screen can show what the voice is saying.
+CUE_EN = {
+    "privacy": "Page photos are sent to Sarvam to read them aloud.",
+    "start": "Tap once anywhere on the screen to start. The camera opens by itself. Hold the page in front of the camera.",
+    "open": "Camera on. Point it at the page.",
+    "shutter": "That is good. Taking the photo.",
+    "retry": "That photo had almost no text. Hold the phone a little further away. Trying again.",
+    "reading": "Reading the page. Please wait.",
+    "giveup": "Three tries. Use the phone camera app instead.",
+    "welcome_back": "Press Continue from last time to carry on, or Read a page for a new page.",
+    "camera_blocked": "The camera did not open by itself. Press Read a page.",
+    "dark": "It is dark. Turn towards the light.",
+}
+CUE_TEXT_CACHE = {}
 
 
 
@@ -335,6 +350,27 @@ async def cue(request):
                     headers={"Cache-Control": "public, max-age=86400"})
 
 
+async def cue_text(request):
+    """The words of a cue: the reader's language first, then English.
+
+    The screen has to say what the voice is saying. The voice speaks the cue in
+    the reader's language, so the status line shows that line and its English
+    meaning, and a sighted helper reads the same instruction the reader hears.
+    """
+    key = request.path_params.get("key", "")
+    text = CUE_TEXT.get(key)
+    if not text:
+        raise Fail(404, "No such cue.")
+    lang = (request.query_params.get("lang") or "te-IN").strip()
+    if lang not in TTS_LANGS:
+        lang = "te-IN"
+    localized = CUE_TEXT_CACHE.get((key, lang))
+    if localized is None:
+        localized = text if lang == "te-IN" else translate_text(text, "te-IN", lang)
+        CUE_TEXT_CACHE[(key, lang)] = localized
+    return JSONResponse({"text": localized, "english": CUE_EN.get(key, ""), "lang": lang})
+
+
 async def read_page(request):
     """Photo in, page text out, already split into speakable chunks."""
     form = await request.form()
@@ -561,6 +597,7 @@ app = Starlette(
         Route("/", index),
         Route("/guided.js", guided_js),
         Route("/api/cue/{key}", cue, methods=["GET"]),
+        Route("/api/cue-text/{key}", cue_text, methods=["GET"]),
         Route("/healthz", healthz),
         Route("/api/read", read_page, methods=["POST"]),
         Route("/api/speak", speak, methods=["POST"]),
