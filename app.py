@@ -25,7 +25,7 @@ from starlette.applications import Starlette
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-BUILD = "9"
+BUILD = "10"
 
 # The eleven languages Sarvam speech and translation both cover.
 TTS_LANGS = ["te-IN", "hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
@@ -84,8 +84,7 @@ LANG_EN_NAME = {
     "gu-IN": "Gujarati", "kn-IN": "Kannada", "ml-IN": "Malayalam", "mr-IN": "Marathi",
     "od-IN": "Odia", "pa-IN": "Punjabi", "ta-IN": "Tamil",
 }
-FIRST_EN = ("Reading in {name}. To change the language, swipe to the language "
-            "button at the top of the screen.")
+FIRST_EN = ("Reading in {name}. Swipe to the language button at the top to change it.")
 FIRST_TEXT_CACHE = {}
 FIRST_CUE_CACHE = {}
 
