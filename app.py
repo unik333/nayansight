@@ -25,7 +25,7 @@ from starlette.applications import Starlette
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-BUILD = "11"
+BUILD = "12"
 
 # The eleven languages Sarvam speech and translation both cover.
 TTS_LANGS = ["te-IN", "hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
@@ -85,7 +85,9 @@ LANG_EN_NAME = {
     "gu-IN": "Gujarati", "kn-IN": "Kannada", "ml-IN": "Malayalam", "mr-IN": "Marathi",
     "od-IN": "Odia", "pa-IN": "Punjabi", "ta-IN": "Tamil",
 }
-FIRST_EN = ("Reading in {name}. Swipe to the language button at the top to change it.")
+FIRST_EN = ("You are reading in {name}. To change the language, double tap the language "
+            "button, which is the first button on the page. To start scanning, swipe once "
+            "to Start scanning and double tap it.")
 FIRST_TEXT_CACHE = {}
 FIRST_CUE_CACHE = {}
 
@@ -446,6 +448,40 @@ async def first_cue(request):
                     headers={"Cache-Control": "public, max-age=86400"})
 
 
+LANG_CUE_EN = "Reading language is now {name}. Swipe once to Start scanning and double tap it to begin."
+LANG_CUE_CACHE = {}
+
+
+async def lang_cue(request):
+    """The confirmation of a language change, spoken in the new language."""
+    lang = (request.query_params.get("lang") or "en-IN").strip()
+    if lang not in TTS_LANGS:
+        lang = "en-IN"
+    audio = LANG_CUE_CACHE.get(lang)
+    if audio is None:
+        english = LANG_CUE_EN.format(name=LANG_EN_NAME.get(lang, lang))
+        spoken = english if lang == "en-IN" else translate_text(english, "en-IN", lang)
+        upstream = requests.post(
+            f"{API}/text-to-speech/stream",
+            headers=headers(),
+            json={
+                "text": spoken,
+                "language_code": lang,
+                "model": tts_model(),
+                "speaker": TTS_SPEAKER,
+                "output_audio_codec": "mp3",
+            },
+            timeout=90,
+        )
+        if upstream.status_code != 200:
+            check(upstream)
+            raise Fail(502, "The language confirmation could not be generated.")
+        audio = upstream.content
+        LANG_CUE_CACHE[lang] = audio
+    return Response(audio, media_type="audio/mpeg",
+                    headers={"Cache-Control": "public, max-age=86400"})
+
+
 async def read_page(request):
     """Photo in, page text out, already split into speakable chunks."""
     form = await request.form()
@@ -675,6 +711,7 @@ app = Starlette(
         Route("/api/cue-text/{key}", cue_text, methods=["GET"]),
         Route("/api/first-text", first_text_route, methods=["GET"]),
         Route("/api/first-cue", first_cue, methods=["GET"]),
+        Route("/api/lang-cue", lang_cue, methods=["GET"]),
         Route("/healthz", healthz),
         Route("/api/read", read_page, methods=["POST"]),
         Route("/api/speak", speak, methods=["POST"]),

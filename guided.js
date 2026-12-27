@@ -93,6 +93,9 @@
     try {
       if (cueAudio) cueAudio.pause();
       cueAudio = new Audio(url);
+      if (window.muteLive) window.muteLive(true);
+      cueAudio.onended = function () { if (window.muteLive) window.muteLive(false); };
+      cueAudio.onerror = function () { if (window.muteLive) window.muteLive(false); };
       var p = cueAudio.play();
       if (p && p.catch) {
         p.catch(function () { pendingCue = key; armGesture(); });
@@ -114,6 +117,7 @@
 
   function stopCues() {
     if (cueAudio) { cueAudio.pause(); cueAudio = null; }
+    if (window.muteLive) window.muteLive(false);
   }
 
   /* ---------- frame analysis (motion only) ---------- */
@@ -270,8 +274,9 @@
       try {
         stopCues();
         cueAudio = new Audio(url);
-        cueAudio.onended = finish;
-        cueAudio.onerror = finish;
+        if (window.muteLive) window.muteLive(true);
+        cueAudio.onended = function () { if (window.muteLive) window.muteLive(false); finish(); };
+        cueAudio.onerror = function () { if (window.muteLive) window.muteLive(false); finish(); };
         var p = cueAudio.play();
         if (p && p.then) p.then(null, finish);
       } catch (e) { finish(); return; }
@@ -298,11 +303,13 @@
           try {
             stopCues();
             cueAudio = new Audio(URL.createObjectURL(blob));
+            if (window.muteLive) window.muteLive(true);
             cueAudio.onended = function () {
               if (window.markIntroSeen) window.markIntroSeen();
+              if (window.muteLive) window.muteLive(false);
               finish();
             };
-            cueAudio.onerror = finish;
+            cueAudio.onerror = function () { if (window.muteLive) window.muteLive(false); finish(); };
             var p = cueAudio.play();
             if (p && p.then) p.then(null, finish);
           } catch (e) { finish(); return; }

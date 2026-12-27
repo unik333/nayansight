@@ -59,7 +59,7 @@
   <h1>NayanSight</h1>
 
   <div id="langrow">
-    <label for="lang">Reading language</label>
+    <label for="lang" id="langLabel">Reading language</label>
     <select id="lang" aria-label="Reading language">
       <option value="te-IN" lang="te">తెలుగు · Telugu</option>
       <option value="hi-IN" lang="hi">हिन्दी · Hindi</option>
@@ -78,10 +78,10 @@
   <div id="startScreen">
     <p id="privacyNote">Page photos are sent to Sarvam to read them aloud.</p>
     <button id="start" type="button"
-            aria-label="NayanSight. Page photos are sent to Sarvam to read them aloud. Start reading: tap once anywhere on the screen. The camera opens by itself and reads the page out loud.">
-      Tap once to start reading
+            aria-label="Start scanning. Page photos are sent to Sarvam to read them aloud. The camera opens by itself, takes the photo when the page is still, and reads it out loud.">
+      Start scanning
     </button>
-    <p id="startHint">Tap anywhere. The camera opens by itself, takes the photo when the page is still, and reads it out loud. Page photos are sent to Sarvam to read them aloud.</p>
+    <p id="startHint">Change the reading language with the button at the top. Press Start scanning to begin. The camera opens by itself, takes the photo when the page is still, and reads it out loud. Page photos are sent to Sarvam to read them aloud.</p>
   </div>
 
   <video id="preview" playsinline muted autoplay hidden aria-label="Camera preview"></video>
@@ -93,7 +93,7 @@
   <button class="big" id="resume" type="button" hidden>Continue reading</button>
   <button class="big" id="again" type="button" hidden>Read another page</button>
 
-  <p id="status" role="status" aria-live="assertive" aria-atomic="true">NayanSight. Page photos are sent to Sarvam to read them aloud. Tap once anywhere to start reading.</p>
+  <p id="status" role="status" aria-live="assertive" aria-atomic="true">NayanSight. Page photos are sent to Sarvam to read them aloud. Press Start scanning to begin.</p>
 
   <label class="big small" id="fallback" for="camera" hidden>Use the phone camera app instead</label>
   <input class="visually-hidden" id="camera" type="file" accept="image/*" capture="environment">
@@ -172,20 +172,38 @@ try {
 langSelect.addEventListener('change', () => {
   const lang = currentLang();
   try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
-  say('Reading language is now ' + LANGS[lang] + '.');
-  const hint = document.getElementById('startHint');
-  if (hint) hint.textContent = 'Tap anywhere. The camera opens by itself and reads the page out loud in ' + LANGS[lang] + '. Page photos are sent to Sarvam to read them aloud.';
+  applyLanguageLabels(null);
   if (window.Guided && window.Guided.reloadCues) window.Guided.reloadCues();
   fetchWaitText(lang);
-  fetchFirstText(lang).then(applyOpeningLine);
-  fetch('/api/speak', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text: LANGS[lang], lang: lang })
-  }).then(res => res.ok ? res.blob() : Promise.reject(new Error('no audio')))
-    .then(blob => { const a = new Audio(URL.createObjectURL(blob)); a.play().catch(() => {}); })
-    .catch(() => {});
+  fetchFirstText(lang).then(function (pair) { applyOpeningLine(pair, true); });
+  /* The live status region is deliberately not touched here: a screen reader
+   * is already announcing the new value, and two voices at once is worse than
+   * one. Our confirmation waits, then speaks in the new language, then hands
+   * focus back to Start scanning. */
+  confirmLanguage(lang);
 });
+
+let langAudio = null;
+function confirmLanguage(lang) {
+  try { if (langAudio) { langAudio.pause(); langAudio = null; } } catch (e) {}
+  const handBack = () => {
+    try { startBtn.focus({ preventScroll: true }); } catch (e) {}
+  };
+  setTimeout(() => {
+    fetch('/api/lang-cue?lang=' + encodeURIComponent(lang))
+      .then(res => res.ok ? res.blob() : Promise.reject(new Error('no audio')))
+      .then(blob => {
+        langAudio = new Audio(URL.createObjectURL(blob));
+        langAudio.onended = handBack;
+        langAudio.onerror = handBack;
+        const p = langAudio.play();
+        if (p && p.catch) p.catch(handBack);
+        setTimeout(handBack, 9000);
+      })
+      .catch(handBack);
+  }, 1200);
+}
+window.confirmLanguage = confirmLanguage;
 
 const SAVE_KEY = 'telugu-page-reader.progress.v1';
 const SAVE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -198,6 +216,13 @@ let announced = false;
 let started = false;
 
 function say(message) { statusLine.textContent = message; }
+
+/* Build 12: one voice at a time. While one of our own clips is playing the live
+ * region is muted, so a screen reader does not read the same sentence over the
+ * top of it. The visible text still says what the voice is saying. */
+window.muteLive = function (on) {
+  try { statusLine.setAttribute('aria-live', on ? 'off' : 'assertive'); } catch (e) {}
+};
 
 // The screen says what the voice says. While the page is being read the voice
 // speaks the "reading, please wait" cue in the reader's language, so the status
@@ -251,20 +276,59 @@ window.firstLine = function () {
 window.firstLineAsync = function () {
   return fetchFirstText(currentLang()).then(openingLine);
 };
-function applyOpeningLine(pair) {
-  const line = openingLine(pair);
-  if (!line) return;
+/* Build 12: the language control is the first focusable control, so TalkBack
+ * reads the whole sentence before the reader does anything. Chrome will not
+ * play our own audio before the first tap, so the sentence lives in the label
+ * of that control rather than in a sound we cannot start. */
+function languageSentence(code) {
+  const name = LANGS[code] || LANGS[currentLang()] || 'English';
+  return 'You are reading in ' + name + '. To change the language, double tap this button, which is the first button on the page. To start scanning, swipe once to Start scanning and double tap it.';
+}
+window.languageSentence = languageSentence;
+
+function applyLanguageLabels(line) {
+  const code = currentLang();
+  const name = LANGS[code] || code;
+  const spoken = line || languageSentence(code);
+  langSelect.setAttribute('aria-label', spoken);
+  startBtn.setAttribute('aria-label',
+    'Start scanning. ' + spoken + ' Page photos are sent to Sarvam to read them aloud. The camera opens by itself, takes the photo when the page is still, and reads it out loud.');
   const hint = document.getElementById('startHint');
   if (hint) {
-    hint.textContent = line + ' Tap anywhere. The camera opens by itself, takes the photo when the page is still, and reads it out loud. Page photos are sent to Sarvam to read them aloud.';
+    hint.textContent = spoken + ' Press Start scanning to begin. The camera opens by itself, takes the photo when the page is still, and reads it out loud. Page photos are sent to Sarvam to read them aloud.';
   }
-  startBtn.setAttribute('aria-label',
-    'NayanSight. ' + line + ' Page photos are sent to Sarvam to read them aloud. Start reading: tap once anywhere on the screen. The camera opens by itself and reads the page out loud.');
+  const langLabel = document.getElementById('langLabel');
+  if (langLabel) langLabel.textContent = 'Reading language: ' + name;
+}
+
+function applyOpeningLine(pair, quiet) {
+  const line = openingLine(pair);
+  applyLanguageLabels(line);
+  if (!line || quiet) return;
   if (!started) {
-    say('NayanSight. ' + line + ' Page photos are sent to Sarvam to read them aloud. Tap once anywhere to start reading.');
+    say('NayanSight. ' + line);
   }
 }
-fetchFirstText(currentLang()).then(applyOpeningLine);
+
+/* Name the saved language immediately, from localStorage, before any request:
+ * the sentence must never depend on a fetch that can be slow or fail. */
+applyLanguageLabels(null);
+/* Said straight away, from the saved language, so the announcement never
+ * depends on a request: a screen reader hears the language on opening even if
+ * the server is slow or the network fails. The localized line replaces it when
+ * it arrives. */
+if (!started) say('NayanSight. ' + languageSentence(currentLang()));
+fetchFirstText(currentLang()).then(function (pair) {
+  var line = openingLine(pair);
+  if (!line) return;
+  applyLanguageLabels(line);
+  if (!started) say('NayanSight. ' + line);
+});
+
+/* Best effort: put the reading cursor on the language control at launch so the
+ * sentence is the first thing a screen reader says. If the browser ignores it,
+ * the control is still first in the page, so one swipe reaches it. */
+try { langSelect.focus({ preventScroll: true }); } catch (e) {}
 
 function showFallback() { fallbackLabel.hidden = false; }
 window.showFallback = showFallback;
