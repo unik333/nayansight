@@ -166,7 +166,7 @@
     shot.getContext('2d').drawImage(video, 0, 0, w, h);
     return new Promise(function (resolve, reject) {
       shot.toBlob(function (blob) {
-        blob ? resolve(blob) : reject(new Error('Could not take the photo.'));
+        blob ? resolve({ blob: blob, canvas: shot }) : reject(new Error('Could not take the photo.'));
       }, 'image/jpeg', 0.9);
     });
   }
@@ -221,13 +221,93 @@
     setTimeout(loop, CFG.analysisIntervalMs);
   }
 
+  /* ---------- quality gate (build 14) ----------
+   * Measured on the frame we actually captured, never guessed: mean brightness
+   * for dark, the variance of an edge filter for blur, and how much of the
+   * frame is ink for a page that is too far away. A cut-off page is left to the
+   * near-empty-read fallback, because these measures cannot see the angle. */
+  function measureQuality(shot) {
+    var w = 320;
+    var h = Math.max(1, Math.round(shot.height * (w / shot.width)));
+    var c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    var g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(shot, 0, 0, w, h);
+    var d = g.getImageData(0, 0, w, h).data;
+    var n = w * h, sum = 0, lum = new Float32Array(n);
+    for (var i = 0; i < n; i++) {
+      var o = i * 4;
+      var v = 0.299 * d[o] + 0.587 * d[o + 1] + 0.114 * d[o + 2];
+      lum[i] = v; sum += v;
+    }
+    var mean = sum / n;
+    var es = 0, es2 = 0, cnt = 0, ink = 0;
+    for (var y = 1; y < h - 1; y++) {
+      for (var x = 1; x < w - 1; x++) {
+        var k = y * w + x;
+        var e = Math.abs(4 * lum[k] - lum[k - 1] - lum[k + 1] - lum[k - w] - lum[k + w]);
+        es += e; es2 += e * e; cnt++;
+        if (e >= 60) ink++;
+      }
+    }
+    var emean = cnt ? es / cnt : 0;
+    var evar = cnt ? (es2 / cnt) - (emean * emean) : 0;
+    var inkFrac = cnt ? ink / cnt : 0;
+    var out = { mean: Math.round(mean), edgeVar: Math.round(evar), ink: Math.round(inkFrac * 1000) / 1000 };
+    if (mean < 25) { out.problem = 'dark'; return out; }
+    if (evar < 120) { out.problem = 'blur'; return out; }
+    if (inkFrac < 0.05) { out.problem = 'far'; return out; }
+    out.problem = null;
+    return out;
+  }
+  window.measureQuality = measureQuality;
+
+  async function speakGuidance(key) {
+    var lang = (window.currentLang && window.currentLang()) || 'en-IN';
+    var text = (GUIDE_TEXT[key] && GUIDE_TEXT[key].english) || '';
+    try {
+      if (text && window.setStatus) window.setStatus(text);
+      var res = await fetch('/api/guide-cue/' + encodeURIComponent(key) + '?lang=' + encodeURIComponent(lang));
+      if (!res.ok) return;
+      var blob = await res.blob();
+      await new Promise(function (resolve) {
+        var done = false;
+        var finish = function () { if (done) return; done = true; if (window.muteLive) window.muteLive(false); resolve(); };
+        try {
+          stopCues();
+          cueAudio = new Audio(URL.createObjectURL(blob));
+          if (window.muteLive) window.muteLive(true);
+          cueAudio.onended = finish;
+          cueAudio.onerror = finish;
+          var pr = cueAudio.play();
+          if (pr && pr.then) pr.then(null, finish);
+        } catch (e) { finish(); return; }
+        setTimeout(finish, 12000);
+      });
+    } catch (e) { /* the camera still works without the hint */ }
+  }
+
+  var GUIDE_TEXT = {
+    frame: { english: "Hold the phone flat, about a hand's width above the page. Point the top of the phone away from you. Keep the whole page inside the frame." },
+    dark: { english: 'Too dark. Move somewhere brighter and take the photo again.' },
+    blur: { english: 'That photo was blurred. Hold the phone still and take the photo again.' },
+    far: { english: 'Too far away. Bring the phone closer to the page and take the photo again.' }
+  };
+
   async function takeShot() {
     if (busy) return;
     busy = true;
     speakCue('shutter', true);
     if (navigator.vibrate) { try { navigator.vibrate(80); } catch (e) {} }
     try {
-      var blob = await captureBlob();
+      var shot = await captureBlob();
+      var q = measureQuality(shot.canvas);
+      if (q && q.problem) {
+        await speakGuidance(q.problem);
+        busy = false;
+        return;                     // the camera is still open; it will try again
+      }
+      var blob = shot.blob;
       var file = new File([blob], 'page.jpg', { type: 'image/jpeg' });
       speakCue('reading', true);
       var result = await window.fetchPage(file);
@@ -325,6 +405,7 @@
     if (window.setStatus) window.setStatus(CUE_TEXT.privacy);
     await playNotice();
     if (window.isFirstRun && window.isFirstRun()) await playFirstCue();
+    await speakGuidance('frame');   // how to hold it, before the camera opens
     return startCamera();
   }
 

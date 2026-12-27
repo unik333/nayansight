@@ -25,7 +25,7 @@ from starlette.applications import Starlette
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-BUILD = "13"
+BUILD = "14"
 
 # The eleven languages Sarvam speech and translation both cover.
 TTS_LANGS = ["te-IN", "hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
@@ -448,6 +448,52 @@ async def first_cue(request):
                     headers={"Cache-Control": "public, max-age=86400"})
 
 
+GUIDE_EN = {
+    "frame": ("Hold the phone flat, about a hand's width above the page. Point the top of "
+              "the phone away from you. Keep the whole page inside the frame."),
+    "dark": "Too dark. Move somewhere brighter and take the photo again.",
+    "blur": "That photo was blurred. Hold the phone still and take the photo again.",
+    "far": "Too far away. Bring the phone closer to the page and take the photo again.",
+}
+GUIDE_CACHE = {}
+
+
+async def guide_cue(request):
+    """A spoken framing hint or correction, in the reader's language."""
+    key = request.path_params.get("key", "")
+    english = GUIDE_EN.get(key)
+    if not english:
+        raise Fail(404, "No such guidance.")
+    lang = (request.query_params.get("lang") or "en-IN").strip()
+    if lang not in TTS_LANGS:
+        lang = "en-IN"
+    cached = GUIDE_CACHE.get((key, lang))
+    if cached is None:
+        spoken = english if lang == "en-IN" else translate_text(english, "en-IN", lang)
+        upstream = requests.post(
+            f"{API}/text-to-speech/stream",
+            headers=headers(),
+            json={
+                "text": spoken,
+                "language_code": lang,
+                "model": tts_model(),
+                "speaker": TTS_SPEAKER,
+                "output_audio_codec": "mp3",
+            },
+            timeout=90,
+        )
+        if upstream.status_code != 200:
+            check(upstream)
+            raise Fail(502, "That guidance could not be generated.")
+        cached = {"audio": upstream.content, "text": spoken, "english": english}
+        GUIDE_CACHE[(key, lang)] = cached
+    if (request.query_params.get("text") or "") == "1":
+        return JSONResponse({"text": cached["text"], "english": cached["english"], "lang": lang},
+                            headers=NO_STORE)
+    return Response(cached["audio"], media_type="audio/mpeg",
+                    headers={"Cache-Control": "public, max-age=86400"})
+
+
 LANG_CUE_EN = "Reading language is now {name}. Swipe once to Start scanning and double tap it to begin."
 LANG_CUE_CACHE = {}
 
@@ -712,6 +758,7 @@ app = Starlette(
         Route("/api/first-text", first_text_route, methods=["GET"]),
         Route("/api/first-cue", first_cue, methods=["GET"]),
         Route("/api/lang-cue", lang_cue, methods=["GET"]),
+        Route("/api/guide-cue/{key}", guide_cue, methods=["GET"]),
         Route("/healthz", healthz),
         Route("/api/read", read_page, methods=["POST"]),
         Route("/api/speak", speak, methods=["POST"]),
