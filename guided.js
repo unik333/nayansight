@@ -256,7 +256,7 @@
     var out = { mean: Math.round(mean), edgeVar: Math.round(evar), ink: Math.round(inkFrac * 1000) / 1000 };
     if (mean < 25) { out.problem = 'dark'; return out; }
     if (evar < 120) { out.problem = 'blur'; return out; }
-    if (inkFrac < 0.05) { out.problem = 'far'; return out; }
+    /* How much ink the frame holds is recorded, never used to ask for a distance. */
     out.problem = null;
     return out;
   }
@@ -354,7 +354,8 @@
       var result = await window.fetchPage(file);
       if (window.diagLog) {
         var dd = (result && result.data) || {};
-        window.diagLog('read ' + (result && result.ok ? 'ok' : 'failed') + ' ' + (Date.now() - readStart) + 'ms chars ' + ((dd.text || '').length) + ' src ' + (dd.source_language || '?') + ' tgt ' + (dd.target_language || '?') + (dd.detail ? ' detail ' + String(dd.detail).slice(0, 80) : ''));
+        window.diagLog('read ' + (result && result.ok ? 'ok' : 'failed') + ' ' + (Date.now() - readStart) + 'ms chars ' + ((dd.text || '').length) + ' src ' + (dd.source_language || '?') + ' tgt ' + (dd.target_language || '?') + (dd.detail ? ' detail ' + String(dd.detail).slice(0, 80) : '')
+                       + (result && result.error && result.error.message ? ' err ' + String(result.error.message).slice(0, 90) : ''));
       }
       if (result && result.ok && looksLikeAPage(result.data && result.data.text)) {
         attempt = 0;

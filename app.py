@@ -14,6 +14,7 @@ default and on an early-access model where a deployment sets those secrets.
 
 import io
 import os
+import uuid
 import re
 import time
 import zipfile
@@ -538,6 +539,31 @@ async def lang_cue(request):
                     headers={"Cache-Control": "public, max-age=86400"})
 
 
+FRAMES_DIR = os.path.join("/tmp", "nayansight-frames")
+os.makedirs(FRAMES_DIR, exist_ok=True)
+
+
+def keep_frame(data, tag):
+    """Keep the frame behind a read so a real failure can be looked at."""
+    try:
+        frame_id = uuid.uuid4().hex[:8]
+        with open(os.path.join(FRAMES_DIR, frame_id + "-" + tag + ".jpg"), "wb") as f:
+            f.write(data)
+        return frame_id
+    except Exception:
+        return None
+
+
+async def frame(request):
+    """The exact image behind a read, by the id the read reported."""
+    frame_id = (request.path_params.get("frame_id") or "").strip()
+    for tag in ("sent", "cropped"):
+        path = os.path.join(FRAMES_DIR, frame_id + "-" + tag + ".jpg")
+        if os.path.exists(path):
+            return FileResponse(path, media_type="image/jpeg")
+    raise Fail(404, "No frame with that id.")
+
+
 async def read_page(request):
     """Photo in, page text out, already split into speakable chunks."""
     form = await request.form()
@@ -555,9 +581,12 @@ async def read_page(request):
         target = "te-IN"
 
     started = time.time()
+    frame_id = keep_frame(image, "sent")
     # Crop to the page first: Parse reads the whole frame, and anything else in
     # shot would otherwise come back as text to be read aloud.
     page = crop_to_page(image)
+    if frame_id:
+        keep_frame(page, "cropped")
     job_id = start_parse(page, "page.jpg", "image/jpeg")
     status = wait_for_parse(job_id)
     if status not in ("completed", "partially_completed"):
@@ -579,6 +608,7 @@ async def read_page(request):
     return JSONResponse({
         "text": text,
         "chunks": split_for_speech(text),
+        "frame_id": frame_id,
         "seconds": round(time.time() - started, 1),
         "source_language": source,
         "target_language": target,
@@ -771,6 +801,7 @@ app = Starlette(
         Route("/api/guide-cue/{key}", guide_cue, methods=["GET"]),
         Route("/healthz", healthz),
         Route("/api/read", read_page, methods=["POST"]),
+        Route("/api/frame/{frame_id}", frame),
         Route("/api/speak", speak, methods=["POST"]),
     ],
     exception_handlers={Fail: fail, Exception: fail},
