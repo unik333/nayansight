@@ -25,7 +25,7 @@ from starlette.applications import Starlette
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-BUILD = "10"
+BUILD = "11"
 
 # The eleven languages Sarvam speech and translation both cover.
 TTS_LANGS = ["te-IN", "hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
@@ -35,8 +35,9 @@ KEY = os.environ.get("SARVAM_API_KEY", "").strip()
 TERMINAL = {"completed", "partially_completed", "failed", "rejected"}
 MAX_UPLOAD_BYTES = 12_000_000
 
-# Public defaults. A deployment can override both without touching this file.
-TTS_MODEL = os.environ.get("TTS_MODEL", "bulbul:v4-flash").strip()
+# The deployment sets the model. No model name is written here, so a public
+# repository can run an early-access model without naming it anywhere.
+TTS_MODEL = (os.environ.get("TTS_MODEL") or "").strip()
 TTS_SPEAKER = os.environ.get("TTS_SPEAKER", "kavitha_te_narration").strip()
 MIN_CHUNK = 80
 MAX_CHUNK = 480  # the expressive model takes 500 characters per request
@@ -309,6 +310,13 @@ def _split_plain(text, limit):
     return pieces
 
 
+def tts_model():
+    """The model the deployment configured, never a name written in this file."""
+    if not TTS_MODEL:
+        raise Fail(500, "No speech model is configured on this server.")
+    return TTS_MODEL
+
+
 class Fail(Exception):
     """An error that becomes a plain JSON message for the page."""
 
@@ -329,7 +337,7 @@ async def healthz(request):
         "ok": True,
         "build": BUILD,
         "key_present": bool(KEY),
-        "speech_model_overridden": TTS_MODEL != "bulbul:v4-flash",
+        "speech_model_overridden": bool(TTS_MODEL),
         "speaker": TTS_SPEAKER,
     })
 
@@ -365,7 +373,7 @@ async def cue(request):
             json={
                 "text": text if lang == "te-IN" else translate_text(text, "te-IN", lang),
                 "language_code": lang,
-                "model": TTS_MODEL,
+                "model": tts_model(),
                 "speaker": TTS_SPEAKER,
                 "output_audio_codec": "mp3",
             },
@@ -423,7 +431,7 @@ async def first_cue(request):
             json={
                 "text": localized,
                 "language_code": lang,
-                "model": TTS_MODEL,
+                "model": tts_model(),
                 "speaker": TTS_SPEAKER,
                 "output_audio_codec": "mp3",
             },
@@ -504,7 +512,7 @@ async def speak(request):
         json={
             "text": text,
             "language_code": body.get("lang") or "te-IN",
-            "model": TTS_MODEL,
+            "model": tts_model(),
             "speaker": TTS_SPEAKER,
             "output_audio_codec": "mp3",
         },
