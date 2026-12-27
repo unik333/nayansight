@@ -313,10 +313,20 @@ def _split_plain(text, limit):
 
 
 def tts_model():
-    """The model the deployment configured, never a name written in this file."""
-    if not TTS_MODEL:
-        raise Fail(500, "No speech model is configured on this server.")
-    return TTS_MODEL
+    """The model the deployment configured, never a name written in this file.
+
+    If a deployment forgets to set it, speech still works: the documented API
+    default is used instead of failing, because a blind reader must never meet
+    a silent 500 where a voice should be."""
+    return TTS_MODEL or "bulbul:v3"
+
+
+def tts_speaker():
+    """The configured voice when the configured model accepts persona names,
+    otherwise the documented default speaker of the fallback model."""
+    if TTS_MODEL.startswith("bulbul:v4"):
+        return TTS_SPEAKER
+    return "shubh"
 
 
 class Fail(Exception):
@@ -340,7 +350,7 @@ async def healthz(request):
         "build": BUILD,
         "key_present": bool(KEY),
         "speech_model_overridden": bool(TTS_MODEL),
-        "speaker": TTS_SPEAKER,
+        "speaker": tts_speaker(),
     })
 
 
@@ -376,7 +386,7 @@ async def cue(request):
                 "text": text if lang == "te-IN" else translate_text(text, "te-IN", lang),
                 "language_code": lang,
                 "model": tts_model(),
-                "speaker": TTS_SPEAKER,
+                "speaker": tts_speaker(),
                 "output_audio_codec": "mp3",
             },
             timeout=90,
@@ -434,7 +444,7 @@ async def first_cue(request):
                 "text": localized,
                 "language_code": lang,
                 "model": tts_model(),
-                "speaker": TTS_SPEAKER,
+                "speaker": tts_speaker(),
                 "output_audio_codec": "mp3",
             },
             timeout=90,
@@ -477,7 +487,7 @@ async def guide_cue(request):
                 "text": spoken,
                 "language_code": lang,
                 "model": tts_model(),
-                "speaker": TTS_SPEAKER,
+                "speaker": tts_speaker(),
                 "output_audio_codec": "mp3",
             },
             timeout=90,
@@ -514,7 +524,7 @@ async def lang_cue(request):
                 "text": spoken,
                 "language_code": lang,
                 "model": tts_model(),
-                "speaker": TTS_SPEAKER,
+                "speaker": tts_speaker(),
                 "output_audio_codec": "mp3",
             },
             timeout=90,
@@ -595,7 +605,7 @@ async def speak(request):
             "text": text,
             "language_code": body.get("lang") or "te-IN",
             "model": tts_model(),
-            "speaker": TTS_SPEAKER,
+            "speaker": tts_speaker(),
             "output_audio_codec": "mp3",
         },
         stream=True,
