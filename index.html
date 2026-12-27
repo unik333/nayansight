@@ -148,12 +148,14 @@ window.showCameraControls = function (on) {
 };
 shutterBtn.addEventListener('click', function (e) {
   e.stopPropagation();
+  if (window.silenceVoice) window.silenceVoice('take the photo now');
   if (window.Guided && window.Guided.shootNow) window.Guided.shootNow();
 });
 window.speakHelp = function () { if (window.muteLive) window.muteLive(false); };
 
 stopTryingBtn.addEventListener('click', function (e) {
   e.stopPropagation();
+  if (window.silenceVoice) window.silenceVoice('stop trying');
   if (window.Guided && window.Guided.cancelRetries) window.Guided.cancelRetries();
   window.showTryAgain(false);
   say('Stopped. Press Read a page to try again, or stop here.');
@@ -427,6 +429,7 @@ function cameraFailed(message) {
 window.onCameraFailed = cameraFailed;
 
 function startReading() {
+  if (window.silenceVoice) window.silenceVoice('start a new page');
   if (started) return;
   started = true;
   startScreen.hidden = true;
@@ -445,6 +448,7 @@ function startReading() {
 }
 
 readPageBtn.addEventListener('click', () => {
+  silenceVoice('read a page');
   readPageBtn.hidden = true;
   continueLastBtn.hidden = true;
   say('Starting the camera.');
@@ -523,6 +527,9 @@ input.addEventListener('change', async () => {
 // back to the camera instead of being played.
 async function fetchPage(file) {
   try {
+    /* A new photo is a new page: the voice from the last one stops here, not
+     * when its clip happens to end. */
+    silenceVoice('new read');
     stopPlayback(true);
     out.textContent = '';
     sayReading();
@@ -569,6 +576,7 @@ async function processFile(file) {
 window.processFile = processFile;
 
 stopBtn.addEventListener('click', () => {
+  silenceVoice('stop');
   stopPlayback(false);
   say('Stopped. Continue reading picks up from the same paragraph.');
   stopBtn.hidden = true;
@@ -590,6 +598,7 @@ resumeBtn.addEventListener('click', () => {
 });
 
 againBtn.addEventListener('click', () => {
+  silenceVoice('read another page');
   stopPlayback(true);
   out.textContent = '';
   chunks = [];
@@ -605,8 +614,8 @@ againBtn.addEventListener('click', () => {
 
 // "What did I just read": repeat the last paragraph or two before this point.
 recapBtn.addEventListener('click', async () => {
-  const wasPlaying = !!(audio && !audio.paused);
-  if (wasPlaying) audio.pause();
+  const wasPlaying = !!(audio && !audio.paused) || !!acSource;
+  silenceVoice('recap');
   const from = Math.max(0, index - 2);
   const to = Math.max(from + 1, index);
   const text = chunks.slice(from, to).join(' ');
@@ -621,14 +630,16 @@ recapBtn.addEventListener('click', async () => {
     if (!res.ok) throw new Error('Speech failed');
     const url = URL.createObjectURL(await res.blob());
     const recap = new Audio(url);
+    recapAudio = recap;
     recap.addEventListener('ended', () => {
       URL.revokeObjectURL(url);
-      if (wasPlaying && audio) audio.play().catch(() => {});
+      if (recapAudio === recap) recapAudio = null;
+      if (wasPlaying) play();
     });
     await recap.play();
   } catch (err) {
     say('Could not repeat that. ' + err.message);
-    if (wasPlaying && audio) audio.play().catch(() => {});
+    if (wasPlaying) play();
   }
 });
 
@@ -658,6 +669,15 @@ function prefetch(i) {
 }
 
 async function play() {
+  /* A new paragraph supersedes whatever was playing. The token is claimed
+   * before anything is fetched, so a clip still downloading for an older
+   * action cannot start after this one has. */
+  const token = ++voiceToken;
+  if (acSource) {
+    try { acSource.onended = null; acSource.stop(); acSource.disconnect(); } catch (e) {}
+    acSource = null;
+    if (acResolve) { const r = acResolve; acResolve = null; r('stopped'); }
+  }
   if (index >= chunks.length) {
     say('Finished reading the page.');
     stopBtn.hidden = true;
@@ -684,7 +704,7 @@ async function play() {
       url = URL.createObjectURL(blob);
       cache.set(i, url);
     }
-    if (i !== index) return;            // a Stop landed while we waited
+    if (token !== voiceToken || i !== index) return;   // something newer took over
     if (window.__ac) {
       if (!announced) {
         announced = true;
@@ -693,7 +713,9 @@ async function play() {
         say('Paragraph ' + (i + 1) + ' of ' + chunks.length + '.');
       }
       if (window.diagLog) window.diagLog('playing p' + (i + 1));
-      const outcome = await playThroughContext(url);
+      const outcome = await playThroughContext(url, token);
+      if (token !== voiceToken) return;          // cancelled while it played
+      if (outcome === 'stopped') return;         // never start a second voice
       if (outcome === 'ended') {
         cache.delete(i);
         URL.revokeObjectURL(url);
@@ -703,6 +725,7 @@ async function play() {
       }
       if (window.diagLog) window.diagLog('audio did not start through the context: ' + outcome);
     }
+    if (token !== voiceToken) return;
     audio = new Audio(url);
     audio.addEventListener('playing', () => {
       if (!announced) {
@@ -762,24 +785,56 @@ document.addEventListener('pointerdown', unlockAudio, true);
 document.addEventListener('touchstart', unlockAudio, true);
 document.addEventListener('keydown', unlockAudio, true);
 
+/* One voice at a time. Every clip the app plays - a paragraph, a repeat, a
+ * cue - goes through this one place, so a new action can always silence
+ * whatever is still talking. voiceToken is the guard: a clip that was fetched
+ * or was playing when something newer started sees a different token and
+ * neither carries on nor falls back to a second player. */
 let acSource = null;
-function stopAudio() {
-  if (acSource) { try { acSource.onended = null; acSource.stop(); } catch (e) {} acSource = null; }
-  if (audio) { try { audio.pause(); } catch (e) {} }
+let acResolve = null;
+let recapAudio = null;
+let voiceToken = 0;
+
+function silenceVoice(why) {
+  voiceToken++;
+  if (acSource) {
+    try { acSource.onended = null; } catch (e) {}
+    try { acSource.stop(); } catch (e) {}
+    try { acSource.disconnect(); } catch (e) {}
+    acSource = null;
+  }
+  if (acResolve) { const r = acResolve; acResolve = null; r('stopped'); }
+  if (recapAudio) { try { recapAudio.pause(); } catch (e) {} recapAudio = null; }
+  if (audio) {
+    try { audio.onended = null; audio.onplaying = null; audio.pause(); } catch (e) {}
+    audio = null;
+  }
+  if (window.diagLog) window.diagLog('voice cancelled' + (why ? ' (' + why + ')' : '') + ' token ' + voiceToken);
 }
-async function playThroughContext(url) {
+window.silenceVoice = silenceVoice;
+
+function stopAudio() { silenceVoice('stop'); }
+
+async function playThroughContext(url, token) {
   const AC = window.__ac;
   if (!AC) return 'nofallback';
   try {
     const buf = await fetch(url).then(r => r.arrayBuffer());
     const decoded = await AC.decodeAudioData(buf);
+    if (token !== voiceToken) return 'stopped';
     if (AC.state === 'suspended') await AC.resume();
     const src = AC.createBufferSource();
     src.buffer = decoded;
     src.connect(AC.destination);
     acSource = src;
     return await new Promise((resolve, reject) => {
-      src.onended = () => { acSource = null; resolve('ended'); };
+      acResolve = resolve;
+      src.onended = () => {
+        try { src.disconnect(); } catch (e) {}
+        if (acSource === src) acSource = null;
+        if (acResolve === resolve) acResolve = null;
+        resolve('ended');
+      };
       try { src.start(0); } catch (e) { reject(e); }
     });
   } catch (e) {

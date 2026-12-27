@@ -689,6 +689,9 @@
    * frame itself when they were not. */
   async function takeShot(d) {
     if (busy) return;
+    /* A photo means a new page. Whatever voice is still talking from the last
+     * one stops now, before this capture can produce another. */
+    if (window.silenceVoice) window.silenceVoice('new capture');
     busy = true;
     var manual = manualShot;
     manualShot = false;
