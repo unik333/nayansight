@@ -664,7 +664,9 @@ async function play() {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.detail || ('Speech failed with ' + res.status));
       }
-      url = URL.createObjectURL(await res.blob());
+      const blob = await res.blob();
+      if (window.diagLog) window.diagLog('speak p' + (i + 1) + ' ' + Math.round(blob.size / 1024) + 'kB');
+      url = URL.createObjectURL(blob);
       cache.set(i, url);
     }
     if (i !== index) return;            // a Stop landed while we waited
@@ -675,6 +677,7 @@ async function play() {
       } else {
         say('Paragraph ' + (i + 1) + ' of ' + chunks.length + '.');
       }
+      if (window.diagLog) window.diagLog('playing p' + (i + 1));
       const outcome = await playThroughContext(url);
       if (outcome === 'ended') {
         cache.delete(i);
@@ -702,6 +705,7 @@ async function play() {
     });
     await audio.play();
   } catch (err) {
+    if (window.diagLog) window.diagLog('play failed: ' + (err && err.name));
     if (err && err.name === 'NotAllowedError') {
       if (window.diagLog) window.diagLog('play refused: NotAllowedError');
       say('The phone is holding the voice back. Tap anywhere on the screen once and it will start.');

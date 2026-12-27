@@ -234,6 +234,19 @@ def crop_to_page(image_bytes):
         return image_bytes
 
 
+def language_counts(text):
+    """Characters per script, so a wrong language can be explained."""
+    counts = {}
+    for low, high, code in SCRIPT_LANG:
+        n = len(re.findall("[%s-%s]" % (low, high), text))
+        if n:
+            counts[code] = n
+    latin = len(re.findall(r"[A-Za-z]", text))
+    if latin:
+        counts["en-IN"] = latin
+    return counts
+
+
 def dominant_language(text):
     """Which language the page is in, from the script of the most characters."""
     counts = {}
@@ -668,6 +681,7 @@ async def _read_the_page(image, target, started, frame_id):
         "text": text,
         "chunks": split_for_speech(text),
         "frame_id": frame_id,
+        "language_counts": language_counts(text),
         "seconds": round(time.time() - started, 1),
         "source_language": source,
         "target_language": target,

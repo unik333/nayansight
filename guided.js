@@ -359,7 +359,7 @@
       clearTimeout(waitTimer);
       if (window.diagLog) {
         var dd = (result && result.data) || {};
-        window.diagLog('read ' + (result && result.ok ? 'ok' : 'failed') + ' ' + (Date.now() - readStart) + 'ms chars ' + ((dd.text || '').length) + ' src ' + (dd.source_language || '?') + ' tgt ' + (dd.target_language || '?') + (dd.detail ? ' detail ' + String(dd.detail).slice(0, 80) : '')
+        window.diagLog('read ' + (result && result.ok ? 'ok' : 'failed') + ' ' + (Date.now() - readStart) + 'ms chars ' + ((dd.text || '').length) + ' src ' + (dd.source_language || '?') + ' tgt ' + (dd.target_language || '?') + (dd.frame_id ? ' frame ' + dd.frame_id : '') + (dd.language_counts ? ' scripts ' + JSON.stringify(dd.language_counts) : '') + (dd.detail ? ' detail ' + String(dd.detail).slice(0, 80) : '')
                        + (result && result.error && result.error.message ? ' err ' + String(result.error.message).slice(0, 90) : ''));
       }
       if (result && result.ok && looksLikeAPage(result.data && result.data.text)) {
