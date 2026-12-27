@@ -331,6 +331,7 @@
     try {
       var shot = await captureBlob();
       var q = measureQuality(shot.canvas);
+      if (window.diagLog) window.diagLog('shot ' + shot.canvas.width + 'x' + shot.canvas.height + ' ' + Math.round(shot.blob.size / 1024) + 'kB gate ' + (q && q.problem ? q.problem : 'pass') + ' mean ' + (q && q.mean) + ' edgeVar ' + (q && q.edgeVar) + ' ink ' + (q && q.ink));
       if (q && q.problem) {
         autoTries++;
         if (autoTries > MAX_AUTO_TRIES) {
@@ -348,7 +349,12 @@
       speakCue('shutter', true);
       var file = new File([blob], 'page.jpg', { type: 'image/jpeg' });
       speakCue('reading', true);
+      var readStart = Date.now();
       var result = await window.fetchPage(file);
+      if (window.diagLog) {
+        var dd = (result && result.data) || {};
+        window.diagLog('read ' + (result && result.ok ? 'ok' : 'failed') + ' ' + (Date.now() - readStart) + 'ms chars ' + ((dd.text || '').length) + ' src ' + (dd.source_language || '?') + ' tgt ' + (dd.target_language || '?') + (dd.detail ? ' detail ' + String(dd.detail).slice(0, 80) : ''));
+      }
       if (result && result.ok && looksLikeAPage(result.data && result.data.text)) {
         attempt = 0;
         stopCamera();
@@ -461,11 +467,16 @@
     } catch (err) {
       speakCue('camera_blocked', true);
       if (window.showFallback) window.showFallback();
+      if (window.diagLog) window.diagLog('camera failed ' + (err && err.name) + ' ' + (err && err.message ? String(err.message).slice(0, 60) : ''));
       if (window.onCameraFailed) {
         window.onCameraFailed('The camera did not open. ' + (err && err.message ? err.message : ''));
       }
       running = false;
       return;
+    }
+    if (window.diagLog) {
+      var st = stream.getVideoTracks()[0] && stream.getVideoTracks()[0].getSettings ? stream.getVideoTracks()[0].getSettings() : {};
+      window.diagLog('camera ' + (st.width || '?') + 'x' + (st.height || '?'));
     }
     video.srcObject = stream;
     video.hidden = false;
