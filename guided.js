@@ -249,6 +249,7 @@
     lastQuad = null;
     lastArea = 0;
     stableCount = 0;
+    legibleCount = 0;
     if (window.showCameraControls) window.showCameraControls(false);
   }
 
@@ -855,6 +856,9 @@
     attempt = 0;
     steadySince = 0;
     lastFrame = null;
+    stableCount = 0;
+    legibleCount = 0;
+    lastQuad = null;
     if (window.setStatus) window.setStatus('Starting the camera.');
     try {
       stream = await navigator.mediaDevices.getUserMedia({
