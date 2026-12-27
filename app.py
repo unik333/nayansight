@@ -86,8 +86,8 @@ LANG_EN_NAME = {
     "od-IN": "Odia", "pa-IN": "Punjabi", "ta-IN": "Tamil",
 }
 FIRST_EN = ("You are reading in {name}. To change the language, double tap the language "
-            "button, which is the first button on the page. To start scanning, swipe once "
-            "to Start scanning and double tap it.")
+            "button, which is the first button on the page. To start scanning, move to the "
+            "button called Start scanning and double tap it.")
 FIRST_TEXT_CACHE = {}
 FIRST_CUE_CACHE = {}
 

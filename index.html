@@ -81,7 +81,7 @@
             aria-label="Start scanning. Page photos are sent to Sarvam to read them aloud. The camera opens by itself, takes the photo when the page is still, and reads it out loud.">
       Start scanning
     </button>
-    <p id="startHint">Change the reading language with the button at the top. Press Start scanning to begin. The camera opens by itself, takes the photo when the page is still, and reads it out loud. Page photos are sent to Sarvam to read them aloud.</p>
+    <p id="startHint">Reading in your saved language. Change the language above, or press Start scanning to begin.</p>
   </div>
 
   <video id="preview" playsinline muted autoplay hidden aria-label="Camera preview"></video>
@@ -93,7 +93,7 @@
   <button class="big" id="resume" type="button" hidden>Continue reading</button>
   <button class="big" id="again" type="button" hidden>Read another page</button>
 
-  <p id="status" role="status" aria-live="assertive" aria-atomic="true">NayanSight. Page photos are sent to Sarvam to read them aloud. Press Start scanning to begin.</p>
+  <p id="status" role="status" aria-live="assertive" aria-atomic="true">NayanSight. Press Start scanning to begin.</p>
 
   <label class="big small" id="fallback" for="camera" hidden>Use the phone camera app instead</label>
   <input class="visually-hidden" id="camera" type="file" accept="image/*" capture="environment">
@@ -282,32 +282,31 @@ window.firstLineAsync = function () {
  * of that control rather than in a sound we cannot start. */
 function languageSentence(code) {
   const name = LANGS[code] || LANGS[currentLang()] || 'English';
-  return 'You are reading in ' + name + '. To change the language, double tap this button, which is the first button on the page. To start scanning, swipe once to Start scanning and double tap it.';
+  return 'You are reading in ' + name + '. To change the language, double tap this button, which is the first button on the page. To start scanning, move to the button called Start scanning and double tap it.';
 }
 window.languageSentence = languageSentence;
 
 function applyLanguageLabels(line) {
   const code = currentLang();
   const name = LANGS[code] || code;
-  const spoken = line || languageSentence(code);
-  langSelect.setAttribute('aria-label', spoken);
+  /* The full sentence is spoken guidance, so it lives on the control that takes
+   * focus first. The visible text stays short: it used to repeat the sentence
+   * three times over. */
+  langSelect.setAttribute('aria-label', line || languageSentence(code));
   startBtn.setAttribute('aria-label',
-    'Start scanning. ' + spoken + ' Page photos are sent to Sarvam to read them aloud. The camera opens by itself, takes the photo when the page is still, and reads it out loud.');
+    'Start scanning. Page photos are sent to Sarvam to read them aloud. The camera opens by itself, takes the photo when the page is still, and reads it out loud.');
   const hint = document.getElementById('startHint');
   if (hint) {
-    hint.textContent = spoken + ' Press Start scanning to begin. The camera opens by itself, takes the photo when the page is still, and reads it out loud. Page photos are sent to Sarvam to read them aloud.';
+    hint.textContent = 'Reading in ' + name + '. Change the language above, or press Start scanning to begin.';
   }
   const langLabel = document.getElementById('langLabel');
   if (langLabel) langLabel.textContent = 'Reading language: ' + name;
+  if (!started) say('NayanSight. Reading in ' + name + '. Press Start scanning to begin.');
 }
 
 function applyOpeningLine(pair, quiet) {
   const line = openingLine(pair);
   applyLanguageLabels(line);
-  if (!line || quiet) return;
-  if (!started) {
-    say('NayanSight. ' + line);
-  }
 }
 
 /* Name the saved language immediately, from localStorage, before any request:
@@ -317,12 +316,9 @@ applyLanguageLabels(null);
  * depends on a request: a screen reader hears the language on opening even if
  * the server is slow or the network fails. The localized line replaces it when
  * it arrives. */
-if (!started) say('NayanSight. ' + languageSentence(currentLang()));
 fetchFirstText(currentLang()).then(function (pair) {
   var line = openingLine(pair);
-  if (!line) return;
-  applyLanguageLabels(line);
-  if (!started) say('NayanSight. ' + line);
+  if (line) applyLanguageLabels(line);
 });
 
 /* Best effort: put the reading cursor on the language control at launch so the
