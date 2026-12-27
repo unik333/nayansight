@@ -103,7 +103,7 @@ python scripts/try_parse.py path/to/page.jpg
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `SARVAM_API_KEY` | none, required | The key. Never in the repo. |
-| `TTS_MODEL` | `bulbul:v4-flash` | The speech model. A deployment can point it at an early-access model. |
+| `TTS_MODEL` | set by the deployment | The speech model. The live service uses Sarvam's latest TTS model. |
 | `TTS_SPEAKER` | `kavitha_te_narration` | The Telugu voice. |
 
 ## Deploy
