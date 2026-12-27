@@ -350,8 +350,13 @@
       speakCue('shutter', true);
       var file = new File([blob], 'page.jpg', { type: 'image/jpeg' });
       speakCue('reading', true);
+      /* A big page takes 17 to 30 seconds. Half a minute of silence after
+       * "Reading the page" is its own kind of failure, so say one short line at
+       * ten seconds and stop it the moment the read comes back. */
+      var waitTimer = setTimeout(function () { speakGuidance('wait'); }, 10000);
       var readStart = Date.now();
       var result = await window.fetchPage(file);
+      clearTimeout(waitTimer);
       if (window.diagLog) {
         var dd = (result && result.data) || {};
         window.diagLog('read ' + (result && result.ok ? 'ok' : 'failed') + ' ' + (Date.now() - readStart) + 'ms chars ' + ((dd.text || '').length) + ' src ' + (dd.source_language || '?') + ' tgt ' + (dd.target_language || '?') + (dd.detail ? ' detail ' + String(dd.detail).slice(0, 80) : '')

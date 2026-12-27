@@ -668,6 +668,23 @@ async function play() {
       cache.set(i, url);
     }
     if (i !== index) return;            // a Stop landed while we waited
+    if (window.__ac) {
+      if (!announced) {
+        announced = true;
+        say('Playing. The voice is AI generated. Paragraph ' + (i + 1) + ' of ' + chunks.length + '.');
+      } else {
+        say('Paragraph ' + (i + 1) + ' of ' + chunks.length + '.');
+      }
+      const outcome = await playThroughContext(url);
+      if (outcome === 'ended') {
+        cache.delete(i);
+        URL.revokeObjectURL(url);
+        prefetch(i + 1);
+        if (i === index) { index = i + 1; play(); }
+        return;
+      }
+      if (window.diagLog) window.diagLog('audio did not start through the context: ' + outcome);
+    }
     audio = new Audio(url);
     audio.addEventListener('playing', () => {
       if (!announced) {
@@ -686,6 +703,7 @@ async function play() {
     await audio.play();
   } catch (err) {
     if (err && err.name === 'NotAllowedError') {
+      if (window.diagLog) window.diagLog('play refused: NotAllowedError');
       say('The phone is holding the voice back. Tap anywhere on the screen once and it will start.');
       if (navigator.vibrate) { try { navigator.vibrate([120, 80, 120]); } catch (e) {} }
       armTapToPlay();
@@ -694,6 +712,60 @@ async function play() {
     say('Could not read this paragraph. ' + err.message);
     stopBtn.hidden = true;
     resumeBtn.hidden = false;
+  }
+}
+
+/* Mobile Chrome will not start audio that is not begun inside a user gesture.
+ * Our speech starts fifteen to thirty seconds after the tap, when the page has
+ * been read, so the browser can refuse it. The fix is to unlock audio on the
+ * very first touch and then play every later clip through that same context. */
+window.__ac = null;
+function unlockAudio() {
+  try {
+    if (!window.__ac) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) {
+        window.__ac = new AC();
+        const b = window.__ac.createBuffer(1, 1, 22050);
+        const src = window.__ac.createBufferSource();
+        src.buffer = b;
+        src.connect(window.__ac.destination);
+        src.start(0);
+        if (window.diagLog) window.diagLog('audio unlocked, state ' + window.__ac.state);
+      }
+    }
+    if (window.__ac && window.__ac.state === 'suspended') window.__ac.resume();
+  } catch (e) {
+    if (window.diagLog) window.diagLog('audio unlock failed: ' + (e && e.name));
+  }
+}
+document.addEventListener('pointerdown', unlockAudio, true);
+document.addEventListener('touchstart', unlockAudio, true);
+document.addEventListener('keydown', unlockAudio, true);
+
+let acSource = null;
+function stopAudio() {
+  if (acSource) { try { acSource.onended = null; acSource.stop(); } catch (e) {} acSource = null; }
+  if (audio) { try { audio.pause(); } catch (e) {} }
+}
+async function playThroughContext(url) {
+  const AC = window.__ac;
+  if (!AC) return 'nofallback';
+  try {
+    const buf = await fetch(url).then(r => r.arrayBuffer());
+    const decoded = await AC.decodeAudioData(buf);
+    if (AC.state === 'suspended') await AC.resume();
+    const src = AC.createBufferSource();
+    src.buffer = decoded;
+    src.connect(AC.destination);
+    acSource = src;
+    return await new Promise((resolve, reject) => {
+      src.onended = () => { acSource = null; resolve('ended'); };
+      try { src.start(0); } catch (e) { reject(e); }
+    });
+  } catch (e) {
+    if (window.diagLog) window.diagLog('audio context play failed: ' + (e && e.name));
+    return 'failed';
   }
 }
 

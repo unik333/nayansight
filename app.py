@@ -510,6 +510,7 @@ GUIDE_EN = {
     "frame": ("Hold the phone flat, about a hand's width above the page. Point the top of "
               "the phone away from you. Keep the whole page inside the frame."),
     "dark": "Too dark. Move somewhere brighter and take the photo again.",
+    "wait": "Still reading the page. One moment.",
     "blur": "That photo was blurred. Hold the phone still and take the photo again.",
     "far": "Too far away. Bring the phone closer to the page and take the photo again.",
 }
