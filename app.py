@@ -26,7 +26,7 @@ from starlette.applications import Starlette
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-BUILD = "19"
+BUILD = "19b"
 
 # The eleven languages Sarvam speech and translation both cover.
 TTS_LANGS = ["te-IN", "hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
@@ -554,8 +554,8 @@ GUIDE_EN = {
                    "the photo by itself."),
     "blur": ("I can see the paper but the writing is not sharp. Hold the phone still, "
              "resting it on something if you can."),
-    "partial": ("Reading the page now. Any part of the page the camera did not see "
-                "will not be read."),
+    "partial": ("I am reading the page now. I will not read the parts of the page that "
+                "the camera did not see."),
     "far": "Too far away. Bring the phone closer to the page and take the photo again.",
 }
 GUIDE_CACHE = {}
