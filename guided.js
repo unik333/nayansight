@@ -284,6 +284,12 @@
     if (window.speakHelp) window.speakHelp(line);
   }
   window.offerHelp = offerHelp;
+  window.cancelRetries = function () {
+    stopCamera();
+    busy = false;
+    autoTries = 0;
+    if (window.showTryAgain) window.showTryAgain(false);
+  };
   window.resetAutoTries = function () { autoTries = 0; };
 
   async function speakGuidance(key) {
@@ -430,6 +436,7 @@
 
   async function start() {
     if (!video) return;
+    autoTries = 0;
     await loadCuesOnce;
     if (window.setStatus) window.setStatus(CUE_TEXT.privacy);
     await playNotice();

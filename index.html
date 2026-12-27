@@ -95,6 +95,9 @@
 
   <p id="status" role="status" aria-live="assertive" aria-atomic="true">NayanSight. Press Start scanning to begin.</p>
 
+  <button class="big" id="stopTrying" type="button" hidden
+          aria-label="Stop trying. Stops the camera and the automatic tries, and leaves you on this page.">Stop trying</button>
+
   <label class="big small" id="fallback" for="camera" hidden>Use the phone camera app instead</label>
   <input class="visually-hidden" id="camera" type="file" accept="image/*" capture="environment">
 
@@ -121,6 +124,24 @@ const out = document.getElementById('text');
 const startScreen = document.getElementById('startScreen');
 const startBtn = document.getElementById('start');
 const startHint = document.getElementById('startHint');
+const stopTryingBtn = document.getElementById('stopTrying');
+
+/* Shown only while the camera is retrying or after help has been offered. The
+ * help sentence goes into the live region first, then the control appears, so
+ * the two are not competing. */
+window.showTryAgain = function (on) {
+  stopTryingBtn.hidden = !on;
+};
+window.speakHelp = function () { if (window.muteLive) window.muteLive(false); };
+
+stopTryingBtn.addEventListener('click', function (e) {
+  e.stopPropagation();
+  if (window.Guided && window.Guided.cancelRetries) window.Guided.cancelRetries();
+  window.showTryAgain(false);
+  say('Stopped. Press Read a page to try again, or stop here.');
+  readPageBtn.hidden = false;
+  try { readPageBtn.focus({ preventScroll: true }); } catch (err) {}
+});
 
 const LANG_KEY = 'telugu-page-reader.lang.v1';
 const INTRO_KEY = 'nayansight.intro.v1';
@@ -383,7 +404,8 @@ window.startReading = startReading;
 ['pointerdown', 'click', 'touchstart', 'keydown'].forEach(evt => {
   document.addEventListener(evt, function (e) {
     if (started) return;
-    if (e.target && e.target.closest && e.target.closest('#langrow')) return;
+    if (e.target && e.target.closest &&
+        e.target.closest('#langrow, #stopTrying, #readPage, #continueLast, #again, #stop, #resume, #recap')) return;
     startReading();
   }, true);
 });
