@@ -164,10 +164,16 @@ function currentLang() {
 }
 window.currentLang = currentLang;
 
+/* Build 13: the reading language is never inferred from the browser. A phone
+ * whose Chrome reports English was opening in English and reading a Telugu page
+ * out in English. Until the reader picks one, the app opens in Telugu, which is
+ * what it is for, and says so on the first screen. Their choice is remembered
+ * and wins from then on. */
+const DEFAULT_LANG = 'te-IN';
 try {
   const savedLang = localStorage.getItem(LANG_KEY);
-  langSelect.value = (savedLang && LANGS[savedLang]) ? savedLang : deviceLang();
-} catch (e) { langSelect.value = deviceLang(); }
+  langSelect.value = (savedLang && LANGS[savedLang]) ? savedLang : DEFAULT_LANG;
+} catch (e) { langSelect.value = DEFAULT_LANG; }
 
 langSelect.addEventListener('change', () => {
   const lang = currentLang();
