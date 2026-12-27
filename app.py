@@ -615,6 +615,54 @@ def keep_frame(data, tag):
         return None
 
 
+async def trace(request):
+    """One image in, the whole pipeline out as text, content and not codes.
+
+    For settling a language or a parse question with evidence: the raw parse
+    text per page, the script counts, the detected language, whether
+    translation ran, and the final text."""
+    form = await request.form()
+    upload = form.get("file")
+    if upload is None:
+        raise Fail(400, "No photo arrived.")
+    image = await upload.read()
+    target = (form.get("lang") or "te-IN").strip()
+    if target not in TTS_LANGS:
+        target = "te-IN"
+    started = time.time()
+    frame_id = keep_frame(image, "sent")
+    page = crop_to_page(image)
+    if frame_id:
+        keep_frame(page, "cropped")
+    out = ["frame %s" % frame_id,
+           "sent %d bytes, cropped %d bytes" % (len(image), len(page))]
+    try:
+        job_id = start_parse(page, "page.jpg", "image/jpeg")
+        status = wait_for_parse(job_id)
+        out.append("parse status %s" % status)
+        if status in ("completed", "partially_completed"):
+            raw = download_text(job_id)
+            out.append("RAW PARSE TEXT:\n" + raw[:4000])
+            text = clean_page_text(raw)
+            out.append("CLEANED TEXT:\n" + text[:4000])
+            counts = language_counts(text)
+            out.append("script counts: " + repr(counts))
+            source = dominant_language(text)
+            out.append("detected language: %s, target %s, translated: %s"
+                       % (source, target, source != target))
+            if source and source != target:
+                text = translate_text(text, source, target)
+                out.append("FINAL TEXT (translated):\n" + text[:4000])
+            else:
+                out.append("FINAL TEXT (no translation):\n" + text[:4000])
+            out.append("seconds %.1f" % (time.time() - started))
+    except Fail as exc:
+        out.append("FAILED: %s" % exc.message)
+    except Exception as exc:
+        out.append("ERROR: %r" % exc)
+    return Response("\n\n".join(out), media_type="text/plain; charset=utf-8")
+
+
 async def frame(request):
     """The exact image behind a read, by the id the read reported."""
     frame_id = (request.path_params.get("frame_id") or "").strip()
@@ -875,6 +923,7 @@ app = Starlette(
         Route("/healthz", healthz),
         Route("/api/read", read_page, methods=["POST"]),
         Route("/api/frame/{frame_id}", frame),
+        Route("/api/trace", trace, methods=["POST"]),
         Route("/api/speak", speak, methods=["POST"]),
     ],
     exception_handlers={Fail: fail, Exception: fail},
