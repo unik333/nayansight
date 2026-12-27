@@ -251,6 +251,8 @@
     stableCount = 0;
     legibleCount = 0;
     lastGuideKey = '';
+    nothingSince = 0;
+    nothingSaid = false;
     if (window.showCameraControls) window.showCameraControls(false);
   }
 
@@ -291,11 +293,22 @@
       legibleCount = 0;
       lastQuad = null;
       lastGuideKey = '';
+      nothingSince = 0;
+      nothingSaid = false;
       takeShot(d);
       setTimeout(loop, CFG.analysisIntervalMs);
       return;
     }
-    if (d.key) guideSpeak(d.key);
+    if (d.key) {
+      guideSpeak(d.key);
+      if ((d.key === 'blur' || d.key === 'none' || d.key === 'dark') && !nothingSince) nothingSince = Date.now();
+      if (nothingSince && !nothingSaid && Date.now() - nothingSince > NOTHING_MS) {
+        nothingSaid = true;
+        guideSpeak('stillnothing', true);
+      }
+    } else {
+      nothingSince = 0;
+    }
     setTimeout(loop, CFG.analysisIntervalMs);
   }
 
@@ -553,9 +566,10 @@
 
   function guideSpeak(key, force) {
     var now = Date.now();
-    /* "Hold still" is a state, not news. It is said once per steady stretch and
-     * only again if the frame actually changed state in between. */
-    if (!force && key === 'hold' && lastGuideKey === 'hold') return;
+    /* Every guidance line is a state, not news: it is said once, and again only
+     * when the state actually changes. If the frame stays unreadable, the
+     * twelve-second nudge says what to do instead of repeating the same line. */
+    if (!force && key === lastGuideKey) return;
     if (!force) {
       if (key === lastGuideKey && now - lastGuideAt < CFG.guideGapMs * 2) return;
       if (now - lastGuideAt < CFG.guideGapMs) return;
@@ -619,6 +633,7 @@
     far: 'The page is still too far away. Bring the phone closer to the page, then press Try again. If you want to stop, press Stop trying.',
     retry: 'The page still did not come through. Hold the phone flat over the page, then press Try again. If you want to stop, press Stop trying.',
     short: 'I read only a few words from that page. The page may have very little writing on it, or the photo may have missed it. Press Try again to take another photo, or Stop trying to stop.',
+    nopage: 'I could not find any words in that picture. Point the camera at the page, then press Try again. If you want to stop, press Stop trying.',
     notpage: 'That was not a page. The camera was pointed at something else, so there is nothing to read. Point it at the page, then press Try again. If you want to stop, press Stop trying.'
   };
 
@@ -671,18 +686,25 @@
   var GUIDE_TEXT = {
     frame: { english: "Hold the phone flat, about a hand's width above the page. Point the top of the phone away from you. Keep the whole page inside the frame." },
     dark: { english: 'Too dark. Move somewhere brighter and take the photo again.' },
-    blur: { english: 'I can see the paper but the writing is not sharp. Hold the phone still, resting it on something if you can.' },
+    blur: { english: 'I cannot read any words in this picture yet. Hold the phone still over the page, resting it on something if you can.' },
     far: { english: 'Too far away. Bring the phone closer to the page and take the photo again.' },
     /* Build 17: what the camera can actually see, and nothing it cannot. No
      * line here asks the reader to move the phone back. */
-    none: { english: 'I cannot read anything in this picture yet. Point the phone at the page and hold it still.' },
+    none: { english: 'I cannot read any words in this picture yet. Point the phone at the page and hold it still.' },
     multiple: { english: 'I can see more than one page. Show me one page at a time.' },
     hold: { english: 'The page is in view. Hold still for a second.' },
     auto_ready: { english: 'Automatic framing is on. Hold the phone over the page and it will take the photo by itself.' },
     /* Spoken only when a photo was taken without all four corners, so nobody
      * is left believing the whole page was read when it may not have been. */
-    partial: { english: 'Reading the words I can see. Some parts of the page may be missing.' }
+    partial: { english: 'Reading the words I can see. Some parts of the page may be missing.' },
+    stillnothing: { english: 'I still cannot find any words. Press Take the photo now to take a picture anyway, or Stop trying to stop.' }
   };
+
+  /* Nothing readable for this long, and the camera is still open: say once that
+   * the two controls on the screen are the way forward. */
+  var NOTHING_MS = 12000;
+  var nothingSince = 0;
+  var nothingSaid = false;
 
   var manualShot = false;      // the reader pressed Take the photo now
 
@@ -777,6 +799,11 @@
        * That is never read aloud: it says so and offers another photo. */
       if (result && result.error && result.error.status === 422) {
         await offerHelp('notpage');
+        busy = false;
+        return;
+      }
+      if (result && result.error && result.error.status === 502) {
+        await offerHelp('nopage');
         busy = false;
         return;
       }
