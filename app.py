@@ -26,7 +26,7 @@ from starlette.applications import Starlette
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-BUILD = "14"
+BUILD = "17"
 
 # The eleven languages Sarvam speech and translation both cover.
 TTS_LANGS = ["te-IN", "hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
@@ -429,6 +429,28 @@ async def guided_js(request):
                         headers=NO_STORE)
 
 
+_OPENCV_RAW = None
+
+
+async def vendor_opencv(request):
+    """OpenCV.js for the page-boundary detector, served gzipped."""
+    global _OPENCV_RAW
+    accepts = (request.headers.get("accept-encoding") or "").lower()
+    if "gzip" in accepts:
+        with open(os.path.join(HERE, "opencv.js.gz"), "rb") as f:
+            body = f.read()
+        return Response(body, media_type="application/javascript",
+                        headers={"Content-Encoding": "gzip",
+                                 "Cache-Control": "public, max-age=604800",
+                                 "Vary": "Accept-Encoding"})
+    if _OPENCV_RAW is None:
+        import gzip as _gzip
+        with _gzip.open(os.path.join(HERE, "opencv.js.gz"), "rb") as f:
+            _OPENCV_RAW = f.read()
+    return Response(_OPENCV_RAW, media_type="application/javascript",
+                    headers={"Cache-Control": "public, max-age=604800"})
+
+
 async def cue(request):
     """One short spoken instruction for guided capture, generated once."""
     key = request.path_params.get("key", "")
@@ -524,7 +546,15 @@ GUIDE_EN = {
               "the phone away from you. Keep the whole page inside the frame."),
     "dark": "Too dark. Move somewhere brighter and take the photo again.",
     "wait": "Still reading the page. One moment.",
-    "blur": "That photo was blurred. Hold the phone still and take the photo again.",
+    "none": ("I cannot read anything in this picture yet. Point the phone at the page "
+             "and hold it still."),
+    "multiple": "I can see more than one page. Show me one page at a time.",
+    "hold": "The page is in view. Hold still for a second.",
+    "auto_ready": ("Automatic framing is on. Hold the phone over the page and it will take "
+                   "the photo by itself."),
+    "blur": ("I can see the paper but the writing is not sharp. Hold the phone still, "
+             "resting it on something if you can."),
+    "partial": ("Reading the visible text. Some parts of the page may be missing."),
     "far": "Too far away. Bring the phone closer to the page and take the photo again.",
 }
 GUIDE_CACHE = {}
@@ -914,6 +944,7 @@ app = Starlette(
     routes=[
         Route("/", index),
         Route("/guided.js", guided_js),
+        Route("/vendor/opencv.js", vendor_opencv),
         Route("/api/cue/{key}", cue, methods=["GET"]),
         Route("/api/cue-text/{key}", cue_text, methods=["GET"]),
         Route("/api/first-text", first_text_route, methods=["GET"]),
