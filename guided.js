@@ -262,6 +262,30 @@
   }
   window.measureQuality = measureQuality;
 
+  var autoTries = 0;
+  var MAX_AUTO_TRIES = 2;          // two automatic attempts, then stop and offer help
+
+  /* Help, not a loop. Plain words, what to do, and a way out that a screen
+   * reader can reach. No claim about tilt or cropping: these are the three
+   * failures we can actually measure. */
+  var HELP_EN = {
+    dark: 'It is still too dark to read. Move somewhere brighter, then press Try again. If you want to stop, press Stop trying.',
+    blur: 'The photo is still blurred. Rest the phone on something steady, then press Try again. If you want to stop, press Stop trying.',
+    far: 'The page is still too far away. Bring the phone closer to the page, then press Try again. If you want to stop, press Stop trying.',
+    retry: 'The page still did not come through. Hold the phone flat over the page, then press Try again. If you want to stop, press Stop trying.'
+  };
+
+  async function offerHelp(key) {
+    stopCamera();
+    busy = false;
+    var line = HELP_EN[key] || HELP_EN.retry;
+    if (window.setStatus) window.setStatus(line);
+    if (window.showTryAgain) window.showTryAgain(true);
+    if (window.speakHelp) window.speakHelp(line);
+  }
+  window.offerHelp = offerHelp;
+  window.resetAutoTries = function () { autoTries = 0; };
+
   async function speakGuidance(key) {
     var lang = (window.currentLang && window.currentLang()) || 'en-IN';
     var text = (GUIDE_TEXT[key] && GUIDE_TEXT[key].english) || '';
@@ -303,6 +327,11 @@
       var shot = await captureBlob();
       var q = measureQuality(shot.canvas);
       if (q && q.problem) {
+        autoTries++;
+        if (autoTries > MAX_AUTO_TRIES) {
+          await offerHelp(q.problem);
+          return;
+        }
         await speakGuidance(q.problem);
         busy = false;
         return;                     // the camera is still open; it will try again
