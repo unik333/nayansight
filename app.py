@@ -270,23 +270,70 @@ def clean_page_text(markdown):
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
+TRANSLATE_LIMIT = 900          # Sarvam's translation endpoint refuses over 1000
+PARTIAL_NOTE = "Some parts of this page could not be translated."
+
+
+def _split_for_translation(text, limit=TRANSLATE_LIMIT):
+    """Chunks safely under the translation limit, cut on sentence boundaries
+    first and on word boundaries only when a single sentence is too long."""
+    pieces = []
+    for block in re.split(r"\n\s*\n", text):
+        block = block.strip()
+        if not block:
+            continue
+        if len(block) <= limit:
+            pieces.append(block)
+            continue
+        for sentence in re.split(r"(?<=[.!?\u0964\u0965])\s+", block):
+            sentence = sentence.strip()
+            while len(sentence) > limit:
+                cut = sentence.rfind(" ", 0, limit)
+                if cut <= 0:
+                    cut = limit
+                pieces.append(sentence[:cut].strip())
+                sentence = sentence[cut:].strip()
+            if sentence:
+                pieces.append(sentence)
+    merged = []
+    for piece in pieces:
+        if merged and len(merged[-1]) + len(piece) + 1 <= limit:
+            merged[-1] = merged[-1] + " " + piece
+        else:
+            merged.append(piece)
+    return merged
+
+
 def translate_text(text, source, target):
-    """Sarvam translation, whole page in one call per piece."""
+    """Sarvam translation, in chunks the endpoint accepts, in order.
+
+    One chunk failing never kills the page: the rest still arrives, and the
+    read says plainly that part of it could not be translated."""
     if not text.strip() or not source or source == target:
         return text
+    pieces = _split_for_translation(text)
     out = []
-    for piece in _split_plain(text, 1800):
-        r = requests.post(
-            f"{API}/translate",
-            headers=headers(),
-            json={"input": piece, "source_language_code": source,
-                  "target_language_code": target},
-            timeout=120,
-        )
+    failed = 0
+    for piece in pieces:
+        try:
+            r = requests.post(
+                f"{API}/translate",
+                headers=headers(),
+                json={"input": piece, "source_language_code": source,
+                      "target_language_code": target},
+                timeout=120,
+            )
+        except Exception:
+            failed += 1
+            continue
         if r.status_code != 200:
-            check(r)
-            raise Fail(502, "The page could not be translated.")
+            failed += 1
+            continue
         out.append((r.json().get("translated_text") or "").strip())
+    if not out:
+        raise Fail(502, "The page could not be translated.")
+    if failed:
+        out.append(PARTIAL_NOTE)
     return "\n\n".join(p for p in out if p)
 
 
