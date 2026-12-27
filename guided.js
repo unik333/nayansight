@@ -32,7 +32,7 @@
     start: 'Tap once anywhere to start. The camera opens by itself. Point it at the page.',
     open: 'Camera on. Point it at the page.',
     shutter: 'That is good. Taking the photo.',
-    retry: 'That photo had almost no text. Hold the phone a little further away. Trying again.',
+    retry: 'That photo had almost no text.',
     reading: 'Reading the page. Please wait.',
     giveup: 'Three tries. Use the phone camera app instead.',
     welcome_back: 'Last time you stopped part way through a page. Press Continue from last time to carry on, or Read a page for a new page.',
@@ -272,7 +272,8 @@
     dark: 'It is still too dark to read. Move somewhere brighter, then press Try again. If you want to stop, press Stop trying.',
     blur: 'The photo is still blurred. Rest the phone on something steady, then press Try again. If you want to stop, press Stop trying.',
     far: 'The page is still too far away. Bring the phone closer to the page, then press Try again. If you want to stop, press Stop trying.',
-    retry: 'The page still did not come through. Hold the phone flat over the page, then press Try again. If you want to stop, press Stop trying.'
+    retry: 'The page still did not come through. Hold the phone flat over the page, then press Try again. If you want to stop, press Stop trying.',
+    short: 'I read only a few words from that page. The page may have very little writing on it, or the photo may have missed it. Press Try again to take another photo, or Stop trying to stop.'
   };
 
   async function offerHelp(key) {
@@ -362,18 +363,10 @@
         window.presentPage(result.data, 0);       // the page is read aloud
         return;
       }
-      attempt++;
-      if (attempt >= CFG.maxAttempts) {
-        speakCue('giveup', true);
-        stopCamera();
-        if (window.showFallback) window.showFallback();
-        busy = false;
-        return;
-      }
-      speakCue('retry', true);
-      steadySince = 0;
-      lastFrame = null;
-      startedAt = Date.now();                     // a fresh five second window
+      /* A read that comes back with almost no text is never a distance
+       * instruction and never re-shoots by itself. It stops, says what
+       * happened, and leaves Try again and Stop trying on the screen. */
+      await offerHelp('short');
       busy = false;
       return;
     } catch (err) {
