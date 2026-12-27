@@ -76,11 +76,11 @@
   </div>
 
   <div id="startScreen">
-    <p id="privacyNote">Page photos are sent to Sarvam to read them aloud.</p>
     <button id="start" type="button"
             aria-label="Start scanning. Page photos are sent to Sarvam to read them aloud. The camera opens by itself, takes the photo when the page is still, and reads it out loud.">
       Start scanning
     </button>
+    <p id="privacyNote">Page photos are sent to Sarvam to read them aloud.</p>
     <p id="startHint">Reading in your saved language. Change the language above, or press Start scanning to begin.</p>
   </div>
 
@@ -420,6 +420,21 @@ window.showFallback = showFallback;
 function hideStartScreen() { startScreen.hidden = true; }
 window.onCameraReady = hideStartScreen;
 
+/* There is never a screen without a way to start. If the camera is closed and
+ * no page is playing, the start button comes back. */
+function ensureStartControl() {
+  const busy = window.Guided && window.Guided.running ? window.Guided.running() : false;
+  if (busy) return;
+  const playing = !!acSource || !!(audio && !audio.paused);
+  if (playing) return;
+  if (readPageBtn.hidden && continueLastBtn.hidden) {
+    startScreen.hidden = false;
+    started = false;
+    try { startBtn.focus({ preventScroll: true }); } catch (e) {}
+  }
+}
+window.ensureStartControl = ensureStartControl;
+
 function cameraFailed(message) {
   startScreen.hidden = false;
   startHint.textContent = message + ' Tap anywhere to try again.';
@@ -539,11 +554,15 @@ async function fetchPage(file) {
     form.append('lang', currentLang());
     const res = await fetch('/api/read', { method: 'POST', body: form });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || ('Server said ' + res.status));
+    if (!res.ok) {
+      const e = new Error(data.detail || ('Server said ' + res.status));
+      e.status = res.status;
+      throw e;
+    }
     return { ok: true, data };
   } catch (err) {
     say('Could not read the page. ' + err.message);
-    return { ok: false, error: err };
+    return { ok: false, error: { message: err.message, status: err.status || 0 } };
   }
 }
 window.fetchPage = fetchPage;

@@ -250,6 +250,7 @@
     lastArea = 0;
     stableCount = 0;
     legibleCount = 0;
+    lastGuideKey = '';
     if (window.showCameraControls) window.showCameraControls(false);
   }
 
@@ -289,6 +290,7 @@
       stableCount = 0;
       legibleCount = 0;
       lastQuad = null;
+      lastGuideKey = '';
       takeShot(d);
       setTimeout(loop, CFG.analysisIntervalMs);
       return;
@@ -551,6 +553,9 @@
 
   function guideSpeak(key, force) {
     var now = Date.now();
+    /* "Hold still" is a state, not news. It is said once per steady stretch and
+     * only again if the frame actually changed state in between. */
+    if (!force && key === 'hold' && lastGuideKey === 'hold') return;
     if (!force) {
       if (key === lastGuideKey && now - lastGuideAt < CFG.guideGapMs * 2) return;
       if (now - lastGuideAt < CFG.guideGapMs) return;
@@ -613,7 +618,8 @@
     blur: 'The photo is still blurred. Rest the phone on something steady, then press Try again. If you want to stop, press Stop trying.',
     far: 'The page is still too far away. Bring the phone closer to the page, then press Try again. If you want to stop, press Stop trying.',
     retry: 'The page still did not come through. Hold the phone flat over the page, then press Try again. If you want to stop, press Stop trying.',
-    short: 'I read only a few words from that page. The page may have very little writing on it, or the photo may have missed it. Press Try again to take another photo, or Stop trying to stop.'
+    short: 'I read only a few words from that page. The page may have very little writing on it, or the photo may have missed it. Press Try again to take another photo, or Stop trying to stop.',
+    notpage: 'That was not a page. The camera was pointed at something else, so there is nothing to read. Point it at the page, then press Try again. If you want to stop, press Stop trying.'
   };
 
   async function offerHelp(key) {
@@ -623,6 +629,9 @@
     if (window.setStatus) window.setStatus(line);
     if (window.showTryAgain) window.showTryAgain(true);
     if (window.speakHelp) window.speakHelp(line);
+    /* With the camera closed and nothing playing, the way to start again has
+     * to be on the screen. */
+    if (window.ensureStartControl) window.ensureStartControl();
   }
   window.offerHelp = offerHelp;
   window.cancelRetries = function () {
@@ -630,6 +639,7 @@
     busy = false;
     autoTries = 0;
     if (window.showTryAgain) window.showTryAgain(false);
+    if (window.ensureStartControl) window.ensureStartControl();
   };
   window.resetAutoTries = function () { autoTries = 0; };
 
@@ -763,6 +773,13 @@
         window.diagLog('read ' + (result && result.ok ? 'ok' : 'failed') + ' ' + (Date.now() - readStart) + 'ms chars ' + ((dd.text || '').length) + ' src ' + (dd.source_language || '?') + ' tgt ' + (dd.target_language || '?') + (dd.frame_id ? ' frame ' + dd.frame_id : '') + (dd.language_counts ? ' scripts ' + JSON.stringify(dd.language_counts) : '') + (dd.detail ? ' detail ' + String(dd.detail).slice(0, 80) : '') + (result && result.error && result.error.message ? ' err ' + String(result.error.message).slice(0, 90) : ''));
       }
       clearTimeout(waitTimer);
+      /* The server refuses text that describes a picture rather than a page.
+       * That is never read aloud: it says so and offers another photo. */
+      if (result && result.error && result.error.status === 422) {
+        await offerHelp('notpage');
+        busy = false;
+        return;
+      }
       if (result && result.ok && looksLikeAPage(result.data && result.data.text)) {
         attempt = 0;
         stopCamera();
@@ -862,6 +879,7 @@
     stableCount = 0;
     legibleCount = 0;
     lastQuad = null;
+    lastGuideKey = '';
     if (window.setStatus) window.setStatus('Starting the camera.');
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -927,6 +945,7 @@
         takeShot();
       },
       detectorReady: function () { return cvReady; },
+      running: function () { return running; },
       loadDetector: loadDetector,
       /* The still-image checks run the same decide() the camera runs, on an
        * image drawn at the detector's own width, with the frame held still for

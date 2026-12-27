@@ -26,7 +26,7 @@ from starlette.applications import Starlette
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-BUILD = "18"
+BUILD = "19"
 
 # The eleven languages Sarvam speech and translation both cover.
 TTS_LANGS = ["te-IN", "hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
@@ -554,7 +554,8 @@ GUIDE_EN = {
                    "the photo by itself."),
     "blur": ("I can see the paper but the writing is not sharp. Hold the phone still, "
              "resting it on something if you can."),
-    "partial": ("Reading the words I can see. Some parts of the page may be missing."),
+    "partial": ("Reading the page now. Any part of the page the camera did not see "
+                "will not be read."),
     "far": "Too far away. Bring the phone closer to the page and take the photo again.",
 }
 GUIDE_CACHE = {}
@@ -731,6 +732,45 @@ async def read_page(request):
         raise
 
 
+# A photo of a duvet, a wall or a table comes back from the document parser as a
+# description of the picture, not as the words on a page. A blind reader has no
+# way to tell the difference, so the server refuses it outright. These are the
+# phrases a picture description uses and a printed page almost never does.
+DESCRIPTION_STRONG = [
+    "the image shows", "this image", "the image is", "the picture shows",
+    "this picture", "a close-up of", "a close up of", "close-up of",
+    "surface pattern", "color palette", "colour palette", "three-dimensional effect",
+    "3d effect", "high-resolution image", "stock photo", "photograph of",
+    "rendered image", "ai-generated image", "the composition of the image",
+    "appears to be a", "appears to be an", "the overall image", "the photograph shows",
+]
+DESCRIPTION_WEAK = [
+    "close up", "closeup", "texture", "textured", "woven", "stitched", "fabric",
+    "abstract", "background", "the scene", "appears", "seems to", "pattern of",
+    "neutral tones", "shades of", "depicts", "showcases", "the surface",
+]
+
+
+def looks_like_a_description(text):
+    """True when the parse returned a description of a picture, not page text."""
+    low = (text or "").lower()
+    if len(low.strip()) < 40:
+        return False
+    strong = sum(1 for m in DESCRIPTION_STRONG if m in low)
+    weak = sum(1 for m in DESCRIPTION_WEAK if m in low)
+    head = low[:400]
+    if strong >= 2:
+        return True
+    if strong >= 1 and weak >= 3:
+        return True
+    if weak >= 6:
+        return True
+    # "The image ...", "This picture ..." as the opening words of the text
+    if re.match(r"^(the|this) (image|picture|photo|photograph)\b", head):
+        return True
+    return False
+
+
 async def _read_the_page(image, target, started, frame_id):
     # Crop to the page first: Parse reads the whole frame, and anything else in
     # shot would otherwise come back as text to be read aloud.
@@ -746,6 +786,10 @@ async def _read_the_page(image, target, started, frame_id):
     text = clean_page_text(raw)
     if not text.strip():
         raise Fail(502, "No text was found on this page.")
+
+    if looks_like_a_description(text):
+        raise Fail(422, "That was a picture, not a page. Point the camera at the page "
+                        "and take the photo again.")
 
     source = dominant_language(text)
     translated = False
