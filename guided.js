@@ -327,7 +327,6 @@
   async function takeShot() {
     if (busy) return;
     busy = true;
-    speakCue('shutter', true);
     if (navigator.vibrate) { try { navigator.vibrate(80); } catch (e) {} }
     try {
       var shot = await captureBlob();
@@ -343,6 +342,10 @@
         return;                     // the camera is still open; it will try again
       }
       var blob = shot.blob;
+      /* Only now, with the frame accepted, do we say a photo is being taken.
+       * A frame that failed a check is never announced as a capture and never
+       * reaches Sarvam. */
+      speakCue('shutter', true);
       var file = new File([blob], 'page.jpg', { type: 'image/jpeg' });
       speakCue('reading', true);
       var result = await window.fetchPage(file);
