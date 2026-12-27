@@ -582,6 +582,17 @@ async def read_page(request):
 
     started = time.time()
     frame_id = keep_frame(image, "sent")
+    try:
+        return await _read_the_page(image, target, started, frame_id)
+    except Fail as exc:
+        # Carry the frame id in the message, so a failure on a real phone tells
+        # us exactly which photo to look at.
+        if frame_id:
+            raise Fail(exc.status, "%s [frame %s]" % (exc.message, frame_id))
+        raise
+
+
+async def _read_the_page(image, target, started, frame_id):
     # Crop to the page first: Parse reads the whole frame, and anything else in
     # shot would otherwise come back as text to be read aloud.
     page = crop_to_page(image)
