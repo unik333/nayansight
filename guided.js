@@ -686,7 +686,7 @@
   var GUIDE_TEXT = {
     frame: { english: "Hold the phone flat, about a hand's width above the page. Point the top of the phone away from you. Keep the whole page inside the frame." },
     dark: { english: 'Too dark. Move somewhere brighter and take the photo again.' },
-    blur: { english: 'I cannot read any words in this picture yet. Hold the phone still over the page, resting it on something if you can.' },
+    blur: { english: 'I cannot read any words in this picture yet. Hold the phone still above the page.' },
     far: { english: 'Too far away. Bring the phone closer to the page and take the photo again.' },
     /* Build 17: what the camera can actually see, and nothing it cannot. No
      * line here asks the reader to move the phone back. */
@@ -697,7 +697,7 @@
     /* Spoken only when a photo was taken without all four corners, so nobody
      * is left believing the whole page was read when it may not have been. */
     partial: { english: 'Reading the words I can see. Some parts of the page may be missing.' },
-    stillnothing: { english: 'I still cannot find any words. Press Take the photo now to take a picture anyway, or Stop trying to stop.' }
+    stillnothing: { english: 'I still cannot find any words. You can take a photo anyway, or stop.' }
   };
 
   /* Nothing readable for this long, and the camera is still open: say once that
