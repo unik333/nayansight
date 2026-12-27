@@ -95,6 +95,9 @@
 
   <p id="status" role="status" aria-live="assertive" aria-atomic="true">NayanSight. Press Start scanning to begin.</p>
 
+  <button class="big" id="shutter" type="button" hidden
+          aria-label="Take the photo now. Takes the photo at once and reads it out loud, without waiting for the automatic capture.">Take the photo now</button>
+
   <button class="big" id="stopTrying" type="button" hidden
           aria-label="Stop trying. Stops the camera and the automatic tries, and leaves you on this page.">Stop trying</button>
 
@@ -135,6 +138,18 @@ const stopTryingBtn = document.getElementById('stopTrying');
 window.showTryAgain = function (on) {
   stopTryingBtn.hidden = !on;
 };
+
+/* While the camera is open both controls are on the screen, so the way to take
+ * the photo yourself and the way out never depend on the detector. */
+const shutterBtn = document.getElementById('shutter');
+window.showCameraControls = function (on) {
+  shutterBtn.hidden = !on;
+  stopTryingBtn.hidden = !on;
+};
+shutterBtn.addEventListener('click', function (e) {
+  e.stopPropagation();
+  if (window.Guided && window.Guided.shootNow) window.Guided.shootNow();
+});
 window.speakHelp = function () { if (window.muteLive) window.muteLive(false); };
 
 stopTryingBtn.addEventListener('click', function (e) {
@@ -442,7 +457,7 @@ window.startReading = startReading;
   document.addEventListener(evt, function (e) {
     if (started) return;
     if (e.target && e.target.closest &&
-        e.target.closest('#langrow, #stopTrying, #readPage, #continueLast, #again, #stop, #resume, #recap')) return;
+        e.target.closest('#langrow, #shutter, #stopTrying, #readPage, #continueLast, #again, #stop, #resume, #recap')) return;
     startReading();
   }, true);
 });

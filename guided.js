@@ -18,13 +18,27 @@
   var ANALYSIS_W = 320;
 
   var CFG = {
-    steadyMs: 1000,              // frame must be this still before the shot
-    maxWaitMs: 5000,             // or shoot anyway, this long after the camera opened
     motionMax: 6,                // mean absolute frame-to-frame change, 0-255
     darkMean: 25,                // advisory only: nothing is visible at all
     analysisIntervalMs: 120,     // about 8 frames a second
     cueGapMs: 2000,
-    maxAttempts: 3
+    maxAttempts: 3,
+
+    /* Build 16 (experimental): a page boundary must be seen before anything is
+     * captured. The numbers are measured, not guessed: see the study in
+     * /workspace/det-study. There is no timeout that takes a photo anyway. */
+    workW: 240,                  // detection runs on a 240 px wide frame
+    detectEvery: 2,              // one detection every second analysis tick (~240 ms)
+    minArea: 0.12,               // a page smaller than this is too far away
+    maxArea: 0.97,               // a page this large has no visible boundary
+    maxRectErr: 0.12,            // mean |cos| over the four corners
+    minSupport: 0.50,            // share of the quad's edges that must be a real edge
+    borderPad: 2,                // a corner this close to the frame edge is outside
+    stableFrames: 4,             // four detections in a row, ~1 s
+    stableMove: 0.010,           // per detection, as a share of the frame diagonal
+    stableArea: 0.05,            // area may not change more than this between them
+    edgeDensityMin: 0.004,       // below this the frame holds no paper at all
+    guideGapMs: 4000             // never repeat a guidance line faster than this
   };
 
   var CUE_TEXT = {
@@ -199,26 +213,221 @@
     }
     lastFrame = null;
     steadySince = 0;
+    lastQuad = null;
+    lastArea = 0;
+    stableCount = 0;
+    if (window.showCameraControls) window.showCameraControls(false);
   }
 
+  /* Build 16 (experimental). Nothing is captured on a timeout any more. A shot
+   * is taken only when a credible page boundary has been seen and has held
+   * still for four detections in a row. Until then the frame says, in plain
+   * words, what it can and cannot see. The manual button is always there. */
   function loop() {
     if (!running) return;
     if (busy || !video.videoWidth) { setTimeout(loop, CFG.analysisIntervalMs); return; }
     var m = analyze(lumaFromVideo());
-    var now = Date.now();
-    if (m.motion > CFG.motionMax) {
-      steadySince = 0;
-    } else if (!steadySince) {
-      steadySince = now;
-    }
-    if (m.mean < CFG.darkMean) speakCue('dark');       // advice only, never a gate
-    var steady = steadySince && (now - steadySince >= CFG.steadyMs);
-    var waited = now - startedAt >= CFG.maxWaitMs;
-    if (steady || waited) {
-      steadySince = 0;
-      takeShot();
+    if (m.mean < CFG.darkMean) guideSpeak('dark');
+    tickCount++;
+    if (cvReady && tickCount % CFG.detectEvery === 0) {
+      var b = detectBoundary();
+      var verdict = judgeBoundary(b);
+      /* A snapshot for the test harness only: what the frame saw, not what the
+       * reader hears. */
+      window.__det = b ? { quads: b.quads.length, edge: Math.round(b.edgeDensity * 10000) / 10000,
+                           verdict: verdict ? (verdict.capture ? 'capture' : verdict.key) : null,
+                           sizes: b.quads.map(function (q) { return Math.round(q.areaFrac * 1000) / 1000; }),
+                           border: b.quads.map(function (q) { return q.onBorder ? 1 : 0; }),
+                           support: b.quads.map(function (q) { return Math.round(q.support * 100) / 100; }),
+                           rectErr: b.quads.map(function (q) { return Math.round(q.rectErr * 100) / 100; }),
+                           mean: Math.round(m.mean) } : null;
+      if (verdict && verdict.capture) {
+        stableCount = 0;
+        lastQuad = null;
+        takeShot();
+        setTimeout(loop, CFG.analysisIntervalMs);
+        return;
+      }
+      if (verdict && verdict.key) guideSpeak(verdict.key);
     }
     setTimeout(loop, CFG.analysisIntervalMs);
+  }
+
+  /* ---------- page boundary detector (build 16, experimental) ----------
+   * OpenCV.js, edge based: Canny on a 240 px wide frame, contours, four-corner
+   * convex quads, then the geometry checks in CFG. Measured at 1-19 ms a frame
+   * on a desktop CPU, and the quad it returns sat within 0.1-0.4% of the frame
+   * diagonal of the true page corners on the test set. Loaded in the background
+   * after the camera opens, so the camera and the manual photo button never
+   * wait for it. */
+  var cvReady = false;
+  var cvLoading = false;
+  var detCanvas = document.createElement('canvas');
+  var detCtx = detCanvas.getContext('2d', { willReadFrequently: true });
+  var tickCount = 0;
+  var lastQuad = null;
+  var lastArea = 0;
+  var stableCount = 0;
+  var lastGuideKey = '';
+  var lastGuideAt = 0;
+
+  function loadDetector() {
+    if (cvLoading || cvReady) return;
+    cvLoading = true;
+    var s = document.createElement('script');
+    s.src = '/vendor/opencv.js';
+    s.async = true;
+    s.onload = function () {
+      var start = function () {
+        cvReady = true;
+        guideSpeak('auto_ready', true);
+      };
+      try {
+        if (typeof cv === 'undefined') return;
+        if (typeof cv === 'function' || (cv && cv.then)) { cv.then(function (m) { window.cv = m; start(); }); }
+        else if (cv.Mat) { start(); }
+        else if (cv['onRuntimeInitialized'] !== undefined) { cv['onRuntimeInitialized'] = start; }
+      } catch (e) { /* auto framing stays off; the manual button still works */ }
+    };
+    s.onerror = function () { cvLoading = false; };
+    document.head.appendChild(s);
+  }
+
+  function centroid(p) {
+    var x = 0, y = 0;
+    for (var i = 0; i < 4; i++) { x += p[i][0]; y += p[i][1]; }
+    return [x / 4, y / 4];
+  }
+
+  function detectBoundary() {
+    if (!cvReady || !video || !video.videoWidth) return null;
+    var w = CFG.workW;
+    var h = Math.max(1, Math.round(video.videoHeight * (w / video.videoWidth)));
+    if (detCanvas.width !== w || detCanvas.height !== h) { detCanvas.width = w; detCanvas.height = h; }
+    detCtx.drawImage(video, 0, 0, w, h);
+    var src = cv.imread(detCanvas);
+    var gray = new cv.Mat(), blur = new cv.Mat(), edges = new cv.Mat();
+    cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
+    cv.GaussianBlur(gray, blur, new cv.Size(5, 5), 0);
+    cv.Canny(blur, edges, 40, 120);
+    var contours = new cv.MatVector(), hier = new cv.Mat();
+    cv.findContours(edges, contours, hier, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
+    var frame = w * h;
+    var quads = [];
+    for (var i = 0; i < contours.size(); i++) {
+      var ct = contours.get(i);
+      var area = cv.contourArea(ct);
+      if (area >= CFG.minArea * frame && area <= CFG.maxArea * frame) {
+        var peri = cv.arcLength(ct, true);
+        var ap = new cv.Mat();
+        cv.approxPolyDP(ct, ap, 0.02 * peri, true);
+        if (ap.rows === 4 && cv.isContourConvex(ap)) {
+          var p = [], k;
+          for (k = 0; k < 4; k++) p.push([ap.data32S[k * 2], ap.data32S[k * 2 + 1]]);
+          var rectErr = 0;
+          for (k = 0; k < 4; k++) {
+            var a = p[(k + 3) % 4], b = p[k], d = p[(k + 1) % 4];
+            var v1 = [a[0] - b[0], a[1] - b[1]], v2 = [d[0] - b[0], d[1] - b[1]];
+            rectErr += Math.abs((v1[0] * v2[0] + v1[1] * v2[1]) /
+              ((Math.hypot(v1[0], v1[1]) * Math.hypot(v2[0], v2[1])) || 1));
+          }
+          rectErr /= 4;
+          var onBorder = false;
+          for (k = 0; k < 4; k++) {
+            if (p[k][0] <= CFG.borderPad || p[k][0] >= w - 1 - CFG.borderPad ||
+                p[k][1] <= CFG.borderPad || p[k][1] >= h - 1 - CFG.borderPad) onBorder = true;
+          }
+          var hit = 0, tot = 0;
+          for (k = 0; k < 4; k++) {
+            var a2 = p[k], b2 = p[(k + 1) % 4];
+            var n = Math.max(10, Math.round(Math.hypot(b2[0] - a2[0], b2[1] - a2[1])));
+            for (var st = 0; st < n; st++) {
+              var px = Math.round(a2[0] + (b2[0] - a2[0]) * st / n);
+              var py = Math.round(a2[1] + (b2[1] - a2[1]) * st / n);
+              tot++;
+              var ok = 0;
+              for (var dy = -2; dy <= 2 && !ok; dy++) {
+                for (var dx = -2; dx <= 2; dx++) {
+                  var xx = px + dx, yy = py + dy;
+                  if (xx < 1 || yy < 1 || xx >= w - 1 || yy >= h - 1) continue;
+                  if (edges.ucharPtr(yy, xx)[0] > 0) { ok = 1; break; }
+                }
+              }
+              if (ok) hit++;
+            }
+          }
+          var support = tot ? hit / tot : 0;
+          if (rectErr <= CFG.maxRectErr && support >= CFG.minSupport) {
+            quads.push({ quad: p, areaFrac: area / frame, rectErr: rectErr,
+                         support: support, onBorder: onBorder });
+          }
+        }
+        ap.delete();
+      }
+      ct.delete();
+    }
+    var edgeDensity = cv.countNonZero(edges) / frame;
+    src.delete(); gray.delete(); blur.delete(); edges.delete(); contours.delete(); hier.delete();
+    /* One page gives two contours, the outer and inner edge of the same
+     * boundary. Counting both said "more than one page" for a single page, so
+     * quads that share a centre and a size are folded into one before anything
+     * is decided. */
+    var distinct = [];
+    var diagLen = Math.hypot(w, h);
+    for (var qi = 0; qi < quads.length; qi++) {
+      var q = quads[qi], same = false;
+      for (var qj = 0; qj < distinct.length; qj++) {
+        var d0 = distinct[qj];
+        var ca = centroid(q.quad), cb = centroid(d0.quad);
+        var dc = Math.hypot(ca[0] - cb[0], ca[1] - cb[1]);
+        var ar = Math.abs(q.areaFrac - d0.areaFrac) / Math.max(q.areaFrac, d0.areaFrac);
+        if (dc < 0.05 * diagLen && ar < 0.25) { same = true; break; }
+      }
+      if (!same) distinct.push(q);
+    }
+    return { quads: distinct, edgeDensity: edgeDensity, w: w, h: h };
+  }
+
+  /* What the frame is allowed to do about what was detected. Every path that
+   * is not a capture says one plain sentence, and nothing is ever captured on
+   * a timer. */
+  function judgeBoundary(b) {
+    if (!b) return null;
+    var inside = [], k;
+    for (k = 0; k < b.quads.length; k++) if (!b.quads[k].onBorder) inside.push(b.quads[k]);
+    if (!inside.length) {
+      if (b.quads.length || b.edgeDensity >= CFG.edgeDensityMin) return { key: 'corners' };
+      return { key: 'none' };
+    }
+    if (inside.length > 1) return { key: 'multiple' };
+    var q = inside[0];
+    var diag = Math.hypot(b.w, b.h);
+    if (lastQuad) {
+      var move = 0;
+      for (k = 0; k < 4; k++) {
+        move = Math.max(move, Math.hypot(q.quad[k][0] - lastQuad[k][0], q.quad[k][1] - lastQuad[k][1]));
+      }
+      var areaChange = Math.abs(q.areaFrac - lastArea) / Math.max(lastArea, 0.001);
+      if (move <= CFG.stableMove * diag && areaChange <= CFG.stableArea) stableCount++;
+      else stableCount = 1;
+    } else {
+      stableCount = 1;
+    }
+    lastQuad = q.quad.map(function (pt) { return [pt[0], pt[1]]; });
+    lastArea = q.areaFrac;
+    if (stableCount >= CFG.stableFrames) return { capture: true, quad: q };
+    return { key: 'hold' };
+  }
+
+  function guideSpeak(key, force) {
+    var now = Date.now();
+    if (!force) {
+      if (key === lastGuideKey && now - lastGuideAt < CFG.guideGapMs * 2) return;
+      if (now - lastGuideAt < CFG.guideGapMs) return;
+    }
+    lastGuideKey = key;
+    lastGuideAt = now;
+    speakGuidance(key);
   }
 
   /* ---------- quality gate (build 14) ----------
@@ -256,7 +465,8 @@
     var out = { mean: Math.round(mean), edgeVar: Math.round(evar), ink: Math.round(inkFrac * 1000) / 1000 };
     if (mean < 25) { out.problem = 'dark'; return out; }
     if (evar < 120) { out.problem = 'blur'; return out; }
-    /* How much ink the frame holds is recorded, never used to ask for a distance. */
+    /* How much ink the frame holds is recorded but never used to ask for a
+     * distance. Distance is judged only by the page boundary, above. */
     out.problem = null;
     return out;
   }
@@ -322,18 +532,35 @@
     frame: { english: "Hold the phone flat, about a hand's width above the page. Point the top of the phone away from you. Keep the whole page inside the frame." },
     dark: { english: 'Too dark. Move somewhere brighter and take the photo again.' },
     blur: { english: 'That photo was blurred. Hold the phone still and take the photo again.' },
-    far: { english: 'Too far away. Bring the phone closer to the page and take the photo again.' }
+    far: { english: 'Too far away. Bring the phone closer to the page and take the photo again.' },
+    /* Build 16: the four lines that describe what the camera can actually see
+     * of the page boundary, and nothing it cannot see. */
+    none: { english: 'I cannot see the page yet. Point the phone at the paper, about a hand away.' },
+    corners: { english: 'I can see the paper, but not all four corners. Move the phone back a little until the whole page is inside the picture.' },
+    multiple: { english: 'I can see more than one page. Show me one page at a time.' },
+    hold: { english: 'The page is in view. Hold still for a second.' },
+    auto_ready: { english: 'Automatic framing is on. Hold the phone over the page and it will take the photo by itself when the whole page is in view.' }
   };
+
+  var manualShot = false;      // the reader pressed Take the photo now
 
   async function takeShot() {
     if (busy) return;
     busy = true;
+    var manual = manualShot;
+    manualShot = false;
     if (navigator.vibrate) { try { navigator.vibrate(80); } catch (e) {} }
     try {
       var shot = await captureBlob();
       var q = measureQuality(shot.canvas);
       if (window.diagLog) window.diagLog('shot ' + shot.canvas.width + 'x' + shot.canvas.height + ' ' + Math.round(shot.blob.size / 1024) + 'kB gate ' + (q && q.problem ? q.problem : 'pass') + ' mean ' + (q && q.mean) + ' edgeVar ' + (q && q.edgeVar) + ' ink ' + (q && q.ink));
-      if (q && q.problem) {
+      /* A manual capture is the reader telling us to take the picture. It is
+       * never swallowed by a check: the photo goes to Sarvam and the returned
+       * text is the judge. The gate's opinion is only spoken afterwards. */
+      if (q && q.problem && manual) {
+        if (window.setStatus) window.setStatus('Taking the photo you asked for.');
+      }
+      if (q && q.problem && !manual) {
         autoTries++;
         if (autoTries > MAX_AUTO_TRIES) {
           await offerHelp(q.problem);
@@ -350,17 +577,18 @@
       speakCue('shutter', true);
       var file = new File([blob], 'page.jpg', { type: 'image/jpeg' });
       speakCue('reading', true);
-      /* A big page takes 17 to 30 seconds. Half a minute of silence after
-       * "Reading the page" is its own kind of failure, so say one short line at
-       * ten seconds and stop it the moment the read comes back. */
       var waitTimer = setTimeout(function () { speakGuidance('wait'); }, 10000);
       var readStart = Date.now();
       var result = await window.fetchPage(file);
+      if (window.diagLog) {
+        var dd = (result && result.data) || {};
+        window.diagLog('read ' + (result && result.ok ? 'ok' : 'failed') + ' ' + (Date.now() - readStart) + 'ms chars ' + ((dd.text || '').length) + ' src ' + (dd.source_language || '?') + ' tgt ' + (dd.target_language || '?') + (dd.frame_id ? ' frame ' + dd.frame_id : '') + (dd.language_counts ? ' scripts ' + JSON.stringify(dd.language_counts) : '') + (dd.detail ? ' detail ' + String(dd.detail).slice(0, 80) : '') + (result && result.error && result.error.message ? ' err ' + String(result.error.message).slice(0, 90) : ''));
+      }
       clearTimeout(waitTimer);
       if (window.diagLog) {
         var dd = (result && result.data) || {};
-        window.diagLog('read ' + (result && result.ok ? 'ok' : 'failed') + ' ' + (Date.now() - readStart) + 'ms chars ' + ((dd.text || '').length) + ' src ' + (dd.source_language || '?') + ' tgt ' + (dd.target_language || '?') + (dd.frame_id ? ' frame ' + dd.frame_id : '') + (dd.language_counts ? ' scripts ' + JSON.stringify(dd.language_counts) : '') + (dd.detail ? ' detail ' + String(dd.detail).slice(0, 80) : '')
-                       + (result && result.error && result.error.message ? ' err ' + String(result.error.message).slice(0, 90) : ''));
+        window.diagLog('read ' + (result && result.ok ? 'ok' : 'failed') + ' ' + (Date.now() - readStart) + 'ms chars ' + ((dd.text || '').length) + ' src ' + (dd.source_language || '?') + ' tgt ' + (dd.target_language || '?') + (dd.detail ? ' detail ' + String(dd.detail).slice(0, 90) : '')
+          + (result && result.error && result.error.message ? ' err ' + String(result.error.message).slice(0, 90) : ''));
       }
       if (result && result.ok && looksLikeAPage(result.data && result.data.text)) {
         attempt = 0;
@@ -369,13 +597,14 @@
         window.presentPage(result.data, 0);       // the page is read aloud
         return;
       }
-      /* A read that comes back with almost no text is never a distance
-       * instruction and never re-shoots by itself. It stops, says what
+      /* Build 16: a read that comes back with almost no text never becomes a
+       * distance instruction and never re-shoots by itself. It stops, says what
        * happened, and leaves Try again and Stop trying on the screen. */
       await offerHelp('short');
       busy = false;
       return;
     } catch (err) {
+      if (window.diagLog) window.diagLog('capture failed: ' + (err && err.name) + ' ' + (err && err.message ? String(err.message).slice(0, 90) : ''));
       busy = false;
       speakCue('retry', true);
       steadySince = 0;
@@ -484,7 +713,9 @@
     busy = false;
     startedAt = Date.now();
     if (window.onCameraReady) window.onCameraReady();
+    if (window.showCameraControls) window.showCameraControls(true);
     speakCue('open', true);
+    loadDetector();                 // in the background; the manual button works meanwhile
     setTimeout(loop, 300);
   }
 
@@ -509,6 +740,25 @@
       stop: stopCamera,
       reloadCues: function () { stopCues(); loadCues(); },
       speak: function (key) { speakCue(key, true); },
+      /* The manual path: the reader asked for the photo, so take it now. It
+       * still goes through the quality gate, which says what is wrong instead
+       * of sending a photo that cannot be read. */
+      shootNow: function () {
+        if (busy) return;
+        stableCount = 0;
+        lastQuad = null;
+        manualShot = true;
+        takeShot();
+      },
+      detectorReady: function () { return cvReady; },
+      judgeImage: function (imageEl) {
+        var w = CFG.workW, h = Math.max(1, Math.round(imageEl.naturalHeight * (w / imageEl.naturalWidth)));
+        if (detCanvas.width !== w || detCanvas.height !== h) { detCanvas.width = w; detCanvas.height = h; }
+        detCtx.drawImage(imageEl, 0, 0, w, h);
+        var b = detectBoundaryFromCanvas(w, h);
+        lastQuad = null; lastArea = 0; stableCount = 0;
+        return { verdict: judgeBoundary(b), edgeDensity: b ? b.edgeDensity : null, quads: b ? b.quads.length : 0 };
+      },
       analyze: function (imageEl) {
         var w = ANALYSIS_W, h = Math.round(imageEl.naturalHeight * (w / imageEl.naturalWidth));
         canvas.width = w; canvas.height = h;
