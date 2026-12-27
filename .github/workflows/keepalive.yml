@@ -12,7 +12,7 @@ jobs:
       - name: Wake the Render service
         run: |
           set -e
-          url="https://telugu-page-reader.onrender.com/healthz"
+          url="https://nayansight.onrender.com/healthz"
           for i in 1 2 3; do
             code=$(curl -s -o body.json -w '%{http_code}' --max-time 90 "$url" || true)
             echo "attempt $i: HTTP $code"

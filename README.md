@@ -1,10 +1,10 @@
-# Telugu Page Reader
+# NayanSight
 
-Point a cheap Android phone at a printed Telugu page. It reads the page out loud
-in Telugu, and you can stop and continue where you left off. No app to install,
-no account to make.
+Point a cheap Android phone at a printed page. It reads the page out loud in the
+language you choose, translating first when the page is in another language, and you
+can stop and continue where you left off. No app to install, no account to make.
 
-**Live: https://telugu-page-reader.onrender.com**
+**Live: https://nayansight.onrender.com**
 
 It runs on Render's free tier, which sleeps. After 15 minutes with no visitors the
 service spins down, and the next visitor waits about 50 seconds while it wakes up.
@@ -12,13 +12,13 @@ That is Render's free tier, not the app: once the page is open, reading a page t
 about 7 seconds and the audio starts in under a second. If you are showing this to
 someone, open the link a minute beforehand.
 
-Built for the Sarvam Year-End Hackathon, 25 to 30 December 2026. Track: Beta Testers.
+Built for the Sarvam Year-End Hackathon, 25 to 30 December 2026. Track: Read More Books.
 
 ## What works today
 
 - Guided capture: the page is found in the camera view and the phone takes the
   photo itself when the shot is good, so nothing has to be aimed.
-- Sarvam Document AI Parse turns the page into Telugu text.
+- Sarvam Document AI Parse turns the page into text, in whatever language the page is printed in.
 - The text is split into paragraphs and spoken with Sarvam text to speech,
   streamed, one paragraph playing while the next one is generated.
 - Stop and Continue.
