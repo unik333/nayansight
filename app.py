@@ -554,7 +554,7 @@ GUIDE_EN = {
                    "the photo by itself."),
     "blur": ("I can see the paper but the writing is not sharp. Hold the phone still, "
              "resting it on something if you can."),
-    "partial": ("Reading the visible text. Some parts of the page may be missing."),
+    "partial": ("Reading the words I can see. Some parts of the page may be missing."),
     "far": "Too far away. Bring the phone closer to the page and take the photo again.",
 }
 GUIDE_CACHE = {}

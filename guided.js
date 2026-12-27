@@ -671,7 +671,7 @@
     auto_ready: { english: 'Automatic framing is on. Hold the phone over the page and it will take the photo by itself.' },
     /* Spoken only when a photo was taken without all four corners, so nobody
      * is left believing the whole page was read when it may not have been. */
-    partial: { english: 'Reading the visible text. Some parts of the page may be missing.' }
+    partial: { english: 'Reading the words I can see. Some parts of the page may be missing.' }
   };
 
   var manualShot = false;      // the reader pressed Take the photo now
