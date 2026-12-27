@@ -169,9 +169,21 @@ try {
   langSelect.value = (savedLang && LANGS[savedLang]) ? savedLang : deviceLang();
 } catch (e) { langSelect.value = deviceLang(); }
 
+/* Build 13: the language the app is reading in is the first entry in the list,
+ * so the reader meets it before any other, whether it came from the phone or
+ * from their own earlier choice. */
+function moveCurrentLangFirst() {
+  const current = currentLang();
+  const opt = langSelect.querySelector('option[value="' + current + '"]');
+  if (opt && langSelect.firstElementChild !== opt) {
+    langSelect.insertBefore(opt, langSelect.firstElementChild);
+  }
+}
+
 langSelect.addEventListener('change', () => {
   const lang = currentLang();
   try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
+  moveCurrentLangFirst();
   applyLanguageLabels(null);
   if (window.Guided && window.Guided.reloadCues) window.Guided.reloadCues();
   fetchWaitText(lang);
@@ -316,6 +328,7 @@ applyLanguageLabels(null);
  * depends on a request: a screen reader hears the language on opening even if
  * the server is slow or the network fails. The localized line replaces it when
  * it arrives. */
+moveCurrentLangFirst();
 fetchFirstText(currentLang()).then(function (pair) {
   var line = openingLine(pair);
   if (line) applyLanguageLabels(line);
