@@ -1,0 +1,264 @@
+/* A single owner of the reading session. Every asynchronous continuation checks
+ * its generation before changing UI or speaking. No background tap starts a scan. */
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const ids = ['start','readPage','continueLast','recap','stop','resume','again','shutter','stopTrying','fallback'];
+  const controls = Object.fromEntries(ids.map(k=>[k,$(k)]));
+  const LANGS = {'te-IN':'Telugu','hi-IN':'Hindi','en-IN':'English','bn-IN':'Bengali','gu-IN':'Gujarati','kn-IN':'Kannada','ml-IN':'Malayalam','mr-IN':'Marathi','od-IN':'Odia','pa-IN':'Punjabi','ta-IN':'Tamil'};
+  const LANG_KEY='telugu-page-reader.lang.v1', SAVE_KEY='nayansight.progress.v2';
+  const select=$('lang'), status=$('status'), out=$('text'), startScreen=$('startScreen');
+  const diagEnabled=new URLSearchParams(location.search).get('diag')==='1';
+  let state='idle', generation=0, abort=null, chunks=[], position=0, readingLang='en-IN';
+  let audioCtx=null, source=null, media=null, finishPlayback=null, cueEpoch=0, speechCache=new Map(), stopped=false;
+  function log(s) {
+    if(!diagEnabled) return;
+    const box=$('diag'); box.hidden=false; $('diagCopy').hidden=false;
+    box.textContent=(box.textContent+'\n'+new Date().toISOString().slice(11,23)+' '+s).trim().split('\n').slice(-50).join('\n');
+  }
+  $('diagCopy').onclick=()=>navigator.clipboard?.writeText($('diag').textContent).catch(()=>{});
+  function say(s,lang='en') { status.lang=lang.split('-')[0]; status.textContent=s; }
+  function focus(id) { try { controls[id]?.focus({preventScroll:true}); } catch(e){} }
+  function show(name,visible,focusOn) {
+    state=name;
+    ids.forEach(id=>controls[id].hidden=!visible.includes(id));
+    startScreen.hidden=!visible.includes('start');
+    select.disabled=['opening','camera','reading','playing','paused','recap'].includes(name);
+    if(focusOn) focus(focusOn);
+  }
+  function currentLang(){return select.value||'en-IN';}
+  function initialLang(){
+    try{const saved=localStorage.getItem(LANG_KEY);if(LANGS[saved])return saved;}catch(e){}
+    for(const tag of navigator.languages||[navigator.language||'en']){
+      const prefix=tag.toLowerCase().split('-')[0];const found=Object.keys(LANGS).find(x=>x.startsWith(prefix+'-'))||(prefix==='or'?'od-IN':null);
+      if(found)return found;
+    }
+    return 'en-IN';
+  }
+  function label(){
+    const l=currentLang(), name=LANGS[l];
+    $('langLabel').textContent='Reading language: '+name;
+    select.setAttribute('aria-label','Reading language: '+name+'. Change reading language.');
+    $('startHint').textContent='Reading in '+name+'.';
+  }
+  select.value=initialLang();label();
+  select.addEventListener('change',()=>{
+    invalidate();label();try{localStorage.setItem(LANG_KEY,currentLang());}catch(e){}
+    show('idle',saved()?['start','continueLast']:['start']);
+    // Native select announces the choice. Avoid adding a second voice across TalkBack.
+    say('Reading language: '+LANGS[currentLang()]+'. Choose Start scanning.');
+    focus('start');
+  });
+  function unlock(){
+    try{const AC=window.AudioContext||window.webkitAudioContext;if(AC&&!audioCtx)audioCtx=new AC();
+      if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});
+    }catch(e){}
+  }
+  function silence(){
+    cueEpoch++;
+    if(source){try{source.onended=null;source.stop();source.disconnect();}catch(e){}source=null;}
+    if(media){try{media.onended=null;media.onerror=null;media.pause();}catch(e){}media=null;}
+    if(finishPlayback){const f=finishPlayback;finishPlayback=null;f('cancelled');}
+    status.setAttribute('aria-live','polite');
+  }
+  function invalidate(){
+    generation++;silence();
+    if(abort)abort.abort();abort=new AbortController();
+    window.Guided.stop();speechCache.clear();stopped=false;
+    return generation;
+  }
+  const valid=id=>id===generation;
+  function timeout(ms){return new Promise(resolve=>setTimeout(resolve,ms));}
+  async function playBlob(blob,id,epoch){
+    if(!valid(id)||epoch!==cueEpoch)return 'cancelled';
+    // The same unlocked AudioContext handles cues and speech. If it fails,
+    // use a native media element without starting two simultaneous players.
+    if(audioCtx){
+      try{
+        const decoded=await audioCtx.decodeAudioData(await blob.arrayBuffer());
+        if(!valid(id)||epoch!==cueEpoch)return 'cancelled';
+        if(audioCtx.state!=='running')await Promise.race([audioCtx.resume(),timeout(750)]);
+        if(!valid(id)||epoch!==cueEpoch)return 'cancelled';
+        if(audioCtx.state!=='running')throw Error('Audio context suspended');
+        return await new Promise(resolve=>{
+          const node=audioCtx.createBufferSource();node.buffer=decoded;node.connect(audioCtx.destination);source=node;
+          const end=val=>{if(source===node)source=null;if(finishPlayback===end)finishPlayback=null;try{node.disconnect();}catch(e){}resolve(val);};
+          finishPlayback=end;node.onended=()=>end('ended');
+          try{node.start();}catch(e){end('failed');}
+        });
+      }catch(e){log('context unavailable');}
+    }
+    if(!valid(id)||epoch!==cueEpoch)return 'cancelled';
+    return new Promise(resolve=>{
+      const url=URL.createObjectURL(blob), el=new Audio(url);media=el;
+      const end=val=>{URL.revokeObjectURL(url);if(media===el)media=null;if(finishPlayback===end)finishPlayback=null;resolve(val);};
+      finishPlayback=end;el.onended=()=>end('ended');el.onerror=()=>end('failed');
+      el.play().catch(e=>end(e.name==='NotAllowedError'?'blocked':'failed'));
+    });
+  }
+  async function cue(key,id,limit=2500){
+    const epoch=cueEpoch;
+    try{
+      const res=await Promise.race([fetch('/api/cue/'+key+'?lang='+encodeURIComponent(readingLang),{signal:abort.signal}),timeout(limit).then(()=>null)]);
+      if(!res?.ok||!valid(id)||epoch!==cueEpoch)return;
+      const blob=await Promise.race([res.blob(),timeout(limit).then(()=>null)]);
+      if(!blob||!valid(id)||epoch!==cueEpoch)return;
+      status.setAttribute('aria-live','off');
+      await Promise.race([playBlob(blob,id,epoch),timeout(5000)]);
+      if(valid(id)&&epoch===cueEpoch)silence();
+    }catch(e){}
+  }
+  function saved(){
+    try{const p=JSON.parse(localStorage.getItem(SAVE_KEY)||'null');return p&&Array.isArray(p.chunks)&&p.chunks.length&&p.lang===currentLang()&&p.index<p.chunks.length&&Date.now()-p.savedAt<604800000?p:null;}catch(e){return null;}
+  }
+  function save(){try{localStorage.setItem(SAVE_KEY,JSON.stringify({chunks,index:position,lang:readingLang,savedAt:Date.now()}));}catch(e){}}
+  function clearSaved(){try{localStorage.removeItem(SAVE_KEY);}catch(e){}}
+  function idle(message='Choose Start scanning to begin.'){
+    show('idle',saved()?['start','continueLast']:['start']);say(message);focus('start');
+  }
+  function failure(id,message){
+    if(!valid(id))return;
+    const errorId=invalidate();show('error',['start','fallback'],'start');
+    say(message+' Choose Start scanning to try again, or Use the phone camera instead.');
+    cue(message.startsWith('Camera')?'camera_error':'failed_read',errorId);
+  }
+  async function start(){
+    // Only the explicit Start/Read another page controls can enter this state.
+    if(['opening','camera','reading'].includes(state))return;
+    unlock();
+    const id=invalidate();readingLang=currentLang();chunks=[];position=0;out.textContent='';
+    show('opening',['stopTrying'],'stopTrying');
+    say('Page photos are sent to Sarvam. Hold your phone over the page. The photo is automatic.');
+    await cue('privacy',id);
+    if(!valid(id))return;
+    say('Starting the camera.');
+    window.Guided.start(
+      ()=>{if(!valid(id))return;show('camera',['shutter','stopTrying'],'shutter');say('Point the phone at the page. Hold still. The photo is automatic.');},
+      (file,mode)=>{if(valid(id))read(file,id,mode);},
+      msg=>failure(id,msg),
+      ()=>{if(valid(id)&&state==="camera")say("Page edges detected. Hold still.");}
+    );
+  }
+  function rejectMessage(code){
+    if(code===422)return 'No document text could be confirmed in that photo.';
+    if(code===402)return 'The reading service has no credits available.';
+    if(code===413)return 'The photo is too large.';
+    if(code===504)return 'The reading service took too long.';
+    return 'The page could not be read. The image or network may be unclear.';
+  }
+  async function read(file,id,mode="frame"){
+    if(!valid(id))return;
+    silence();window.Guided.stop();show('reading',['stopTrying'],'stopTrying');
+    say('Photo taken. Reading the visible text. Please wait.');
+    log('upload started; capture mode '+mode);
+    let waiting=setTimeout(()=>{if(valid(id)&&state==='reading')say('Still reading the page. Please wait.');},8000);
+    // Speak progress in the reader's chosen language while the server runs.
+    // A new state cancels unfinished guidance before starting document audio.
+    cue('reading',id);
+    try{
+      const form=new FormData();form.append('file',file,'page.jpg');form.append('lang',readingLang);form.append('capture_mode',mode);
+      const res=await fetch('/api/read',{method:'POST',body:form,signal:abort.signal});
+      const data=await res.json().catch(()=>({}));
+      if(!valid(id))return;
+      clearTimeout(waiting);silence();log('read '+res.status+' '+String(data.text||'').length+' characters');
+      if(!res.ok){failure(id,rejectMessage(res.status));return;}
+      if(data.target_language && data.target_language!==readingLang){failure(id,'The reading service returned the wrong language.');return;}
+      const content=String(data.text||'').trim();
+      if(!content||!Array.isArray(data.chunks)||!data.chunks.some(x=>String(x).trim())){failure(id,'No readable text was found.');return;}
+      chunks=data.chunks.map(String).filter(x=>x.trim());position=0;
+      out.textContent=content;out.lang=readingLang.split('-')[0];
+      show('playing',['stop','again','recap'],'stop');
+      say('Reading the visible text. Some parts of the page may be missing. AI-generated voice.');
+      // Do not announce full-page success from a rectangular shape.
+      save();getSpeech(0,id).catch(()=>{});await cue('partial',id);if(valid(id)&&state==='playing')await playFrom(id);
+    }catch(e){if(valid(id))failure(id,'The page could not be read. Check the connection.');}
+    finally{clearTimeout(waiting);}
+  }
+  function getSpeech(i,id){
+    if(i>=chunks.length||!valid(id))return Promise.reject(Error('No paragraph'));
+    if(!speechCache.has(i)){
+      const text=chunks[i], signal=abort.signal;
+      const p=(async()=>{
+        let last;
+        for(let attempt=0;attempt<2;attempt++){
+          if(!valid(id)||signal.aborted)throw Error('Cancelled');
+          try{
+            const r=await fetch('/api/speak',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,lang:readingLang}),signal});
+            if(!r.ok)throw Error('Speech '+r.status);
+            const b=await r.blob();if(!b.size)throw Error('Empty speech');
+            return b;
+          }catch(e){last=e;if(signal.aborted)throw e;}
+        }
+        throw last;
+      })();
+      // Promise caching deduplicates requests, including prefetch and play.
+      speechCache.set(i,p);p.catch(()=>{});
+    }
+    return speechCache.get(i);
+  }
+  async function playFrom(id){
+    const epoch=cueEpoch;stopped=false;
+    while(valid(id)&&epoch===cueEpoch&&!stopped&&position<chunks.length){
+      const i=position;save();
+      say('Preparing paragraph '+(i+1)+' of '+chunks.length+'.');
+      try{
+        const blob=await getSpeech(i,id);
+        if(!valid(id)||epoch!==cueEpoch||stopped)return;
+        if(i+1<chunks.length)getSpeech(i+1,id).catch(()=>{});
+        say('Reading paragraph '+(i+1)+' of '+chunks.length+'.');
+        const outcome=await playBlob(blob,id,epoch);
+        if(!valid(id)||epoch!==cueEpoch||stopped)return;
+        if(outcome!=='ended'){
+          show('paused',['resume','again','recap'],'resume');
+          say('Audio did not start. Choose Continue reading to retry this paragraph.');return;
+        }
+        speechCache.delete(i);position++;
+      }catch(e){
+        if(!valid(id)||epoch!==cueEpoch||stopped)return;
+        show('paused',['resume','again','recap'],'resume');
+        say('Could not play this paragraph. Choose Continue reading to retry.');return;
+      }
+    }
+    if(valid(id)&&epoch===cueEpoch&&!stopped&&position>=chunks.length){
+      clearSaved();show('finished',['again','recap'],'again');
+      say('Finished reading the visible text. Choose Read another page.');
+    }
+  }
+  function pause(){
+    if(!['playing','recap'].includes(state))return;
+    stopped=true;silence();save();show('paused',['resume','again','recap'],'resume');
+    say('Stopped. Continue reading repeats the current paragraph.');
+  }
+  function resume(){
+    if(state!=='paused')return;unlock();silence();speechCache.delete(position);show('playing',['stop','again','recap'],'stop');playFrom(generation);
+  }
+  async function recap(){
+    if(!chunks.length)return;unlock();silence();
+    const id=generation, epoch=cueEpoch, wasPlaying=state==='playing';
+    const idx=Math.max(0,Math.min(position,chunks.length-1));
+    show('recap',['stop','again'],'stop');say('Repeating paragraph '+(idx+1)+'.');
+    try{
+      const b=await getSpeech(idx,id);if(!valid(id)||epoch!==cueEpoch)return;
+      await playBlob(b,id,epoch);
+    }catch(e){}
+    if(!valid(id)||epoch!==cueEpoch)return;
+    if(wasPlaying){show('playing',['stop','again','recap']);playFrom(id);}
+    else if(position>=chunks.length){show('finished',['again','recap'],'again');say('Finished reading the visible text.');}
+    else{show('paused',['resume','again','recap'],'resume');say('Choose Continue reading.');}
+  }
+  controls.start.onclick=start;controls.again.onclick=start;controls.readPage.onclick=start;
+  controls.stopTrying.onclick=()=>{invalidate();idle('Scanning cancelled. Choose Start scanning to try again.');};
+  controls.shutter.onclick=()=>window.Guided.shootNow();
+  controls.stop.onclick=pause;controls.resume.onclick=resume;controls.recap.onclick=recap;
+  controls.continueLast.onclick=()=>{
+    const p=saved();if(!p){idle();return;}unlock();const id=invalidate();
+    readingLang=p.lang;chunks=p.chunks;position=p.index;out.lang=readingLang.split('-')[0];out.textContent=chunks.join('\n\n');
+    show('playing',['stop','again','recap'],'stop');playFrom(id);
+  };
+  controls.fallback.onclick=()=>{unlock();$('camera').click();};
+  $('camera').onchange=()=>{const file=$('camera').files?.[0];$('camera').value='';if(!file)return;unlock();const id=invalidate();readingLang=currentLang();read(file,id);};
+  window.addEventListener('pagehide',()=>{invalidate();});
+  fetch('/healthz').then(r=>r.json()).then(d=>{$('build').textContent='build '+d.build;}).catch(()=>{});
+  idle('Reading in '+LANGS[currentLang()]+'. Choose Start scanning.');
+  select.focus({preventScroll:true});
+})();

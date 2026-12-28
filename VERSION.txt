@@ -1,0 +1,3 @@
+NayanSight independent recovery candidate
+Base handover: 188a3d0 (build 21a)
+Candidate: dot-22 (local isolated source, no remote commit or deployment)

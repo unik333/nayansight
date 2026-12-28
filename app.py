@@ -25,8 +25,9 @@ import requests
 from starlette.applications import Starlette
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
+from starlette.concurrency import run_in_threadpool
 
-BUILD = "21a"
+BUILD = "dot-22"
 
 # The eleven languages Sarvam speech and translation both cover.
 TTS_LANGS = ["te-IN", "hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
@@ -49,31 +50,37 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # voice as the reading itself: the clips are generated on first request with the
 # deployment's own speech model and voice, then kept in memory.
 CUE_TEXT = {
-    "privacy": "పేజీ ఫోటోలు చదివి వినిపించడానికి సర్వమ్‌కు పంపబడతాయి.",
+    "privacy": "పేజీ ఫోటో సర్వమ్‌కు పంపబడుతుంది. ఫోన్‌ను పేజీ పైన పట్టుకోండి.",
     "start": "ప్రారంభించడానికి స్క్రీన్ మీద ఎక్కడైనా ఒకసారి నొక్కండి. కెమెరా తనంతట తానే తెరుచుకుంటుంది. పేజీని కెమెరా ముందు పట్టుకోండి.",
     "open": "కెమెరా ఆన్ అయింది. పేజీని కెమెరా ముందు పట్టుకోండి.",
-    "shutter": "బాగుంది. ఫోటో తీస్తున్నాను.",
+    "shutter": "ఫోటో తీస్తున్నాను.",
     "retry": "ఫోటో పంపడం కుదరలేదు. మళ్ళీ ప్రయత్నిస్తాను.",
     "reading": "పేజీ చదువుతున్నాను. కొంచెం సేపు ఆగండి.",
     "giveup": "మూడు సార్లు ప్రయత్నించాను. ఫోన్ కెమెరా యాప్ వాడండి.",
     "welcome_back": "గత సారి మీరు ఆపిన చోటు నుంచి చదవాలంటే కంటిన్యూ ఫ్రమ్ లాస్ట్ టైమ్ బటన్ నొక్కండి. కొత్త పేజీ కోసం రీడ్ ఎ పేజ్ బటన్ నొక్కండి.",
     "camera_blocked": "కెమెరా తనంతట తానే తెరవలేదు. రీడ్ ఎ పేజ్ బటన్ నొక్కండి.",
     "dark": "చీకటిగా ఉంది. వెలుతురు ఉన్న వైపు తిరగండి.",
+    "partial": "కెమెరాలో కనిపించిన పదాలను చదువుతున్నాను. కొన్ని భాగాలు కనిపించకపోవచ్చు.",
+    "failed_read": "ఈ ఫోటోలో చదవగలిగే పదాలు కనిపించలేదు. మళ్లీ ప్రయత్నించండి.",
+    "camera_error": "కెమెరా తెరుచుకోలేదు. మళ్లీ ప్రయత్నించండి.",
 }
 CUE_CACHE = {}
 
 # The same cues in English, so the screen can show what the voice is saying.
 CUE_EN = {
-    "privacy": "Page photos are sent to Sarvam to read them aloud.",
+    "privacy": "Photos go to Sarvam. Hold your phone over the page.",
     "start": "Tap once anywhere on the screen to start. The camera opens by itself. Hold the page in front of the camera.",
     "open": "Camera on. Point it at the page.",
-    "shutter": "That is good. Taking the photo.",
+    "shutter": "Taking the photo.",
     "retry": "The photo did not go through. I will try again.",
     "reading": "Reading the page. Please wait.",
     "giveup": "Three tries. Use the phone camera app instead.",
     "welcome_back": "Press Continue from last time to carry on, or Read a page for a new page.",
     "camera_blocked": "The camera did not open by itself. Press Read a page.",
     "dark": "It is dark. Turn towards the light.",
+    "partial": "Reading visible words. Some parts may be missing.",
+    "failed_read": "Could not read this photo. Choose Start scanning to try again.",
+    "camera_error": "The camera did not open. Choose Start scanning to try again.",
 }
 CUE_TEXT_CACHE = {}
 
@@ -263,8 +270,6 @@ def dominant_language(text):
 def clean_page_text(markdown):
     """Keep page text only: no headings, no page numbers, no stray labels."""
     lines = [ln.strip() for ln in markdown.splitlines()]
-    indic = len(INDIC.findall(markdown))
-    latin = len(re.findall(r"[A-Za-z]", markdown))
     keep = []
     for line in lines:
         line = re.sub(r"^#{1,6}\s*", "", line)
@@ -272,10 +277,8 @@ def clean_page_text(markdown):
         if not line:
             keep.append("")
             continue
-        if not re.search(r"[^\W\d_]", line):
-            continue                                  # digits and punctuation only
-        if indic > latin * 2 and not INDIC.search(line):
-            continue                                  # Latin-only line on an Indic page
+        if not any(ch.isalnum() for ch in line):
+            continue                                  # punctuation only
         keep.append(line)
     text = "\n".join(keep)
     return re.sub(r"\n{3,}", "\n\n", text).strip()
@@ -340,11 +343,18 @@ def translate_text(text, source, target):
         if r.status_code != 200:
             failed += 1
             continue
-        out.append((r.json().get("translated_text") or "").strip())
+        try:
+            translated = (r.json().get("translated_text") or "").strip()
+        except Exception:
+            translated = ""
+        if not translated:
+            failed += 1
+            continue
+        out.append(translated)
     if not out:
         raise Fail(502, "The page could not be translated.")
     if failed:
-        out.append(PARTIAL_NOTE)
+        raise Fail(502, "Some text could not be translated. Please try again.")
     return "\n\n".join(p for p in out if p)
 
 
@@ -422,6 +432,14 @@ async def index(request):
     return FileResponse(os.path.join(HERE, "index.html"), headers=NO_STORE)
 
 
+async def edges_js(request):
+    return FileResponse(os.path.join(HERE, "edges.js"), media_type="text/javascript", headers=NO_STORE)
+
+
+async def reader_js(request):
+    return FileResponse(os.path.join(HERE, "reader.js"), media_type="text/javascript", headers=NO_STORE)
+
+
 async def guided_js(request):
     return FileResponse(os.path.join(HERE, "guided.js"), media_type="text/javascript",
                         headers=NO_STORE)
@@ -449,7 +467,7 @@ async def vendor_opencv(request):
                     headers={"Cache-Control": "public, max-age=604800"})
 
 
-async def cue(request):
+def cue(request):
     """One short spoken instruction for guided capture, generated once."""
     key = request.path_params.get("key", "")
     text = CUE_TEXT.get(key)
@@ -464,7 +482,7 @@ async def cue(request):
             f"{API}/text-to-speech/stream",
             headers=headers(),
             json={
-                "text": text if lang == "te-IN" else translate_text(text, "te-IN", lang),
+                "text": text if lang == "te-IN" else CUE_EN.get(key, text) if lang == "en-IN" else translate_text(text, "te-IN", lang),
                 "language_code": lang,
                 "model": tts_model(),
                 "speaker": tts_speaker(),
@@ -481,7 +499,7 @@ async def cue(request):
                     headers={"Cache-Control": "public, max-age=86400"})
 
 
-async def cue_text(request):
+def cue_text(request):
     """The words of a cue: the reader's language first, then English.
 
     The screen has to say what the voice is saying. The voice speaks the cue in
@@ -497,12 +515,12 @@ async def cue_text(request):
         lang = "te-IN"
     localized = CUE_TEXT_CACHE.get((key, lang))
     if localized is None:
-        localized = text if lang == "te-IN" else translate_text(text, "te-IN", lang)
+        localized = text if lang == "te-IN" else CUE_EN.get(key, text) if lang == "en-IN" else translate_text(text, "te-IN", lang)
         CUE_TEXT_CACHE[(key, lang)] = localized
     return JSONResponse({"text": localized, "english": CUE_EN.get(key, ""), "lang": lang})
 
 
-async def first_text_route(request):
+def first_text_route(request):
     """The opening line as text, so the screen names the language too."""
     lang = (request.query_params.get("lang") or "en-IN").strip()
     localized, english = first_text(lang)
@@ -510,7 +528,7 @@ async def first_text_route(request):
                         headers=NO_STORE)
 
 
-async def first_cue(request):
+def first_cue(request):
     """The opening line as speech, in the reader's language."""
     lang = (request.query_params.get("lang") or "en-IN").strip()
     if lang not in TTS_LANGS:
@@ -548,7 +566,7 @@ GUIDE_EN = {
 GUIDE_CACHE = {}
 
 
-async def guide_cue(request):
+def guide_cue(request):
     """A spoken framing hint or correction, in the reader's language."""
     key = request.path_params.get("key", "")
     english = GUIDE_EN.get(key)
@@ -588,7 +606,7 @@ LANG_CUE_EN = "Reading language is now {name}."
 LANG_CUE_CACHE = {}
 
 
-async def lang_cue(request):
+def lang_cue(request):
     """The confirmation of a language change, spoken in the new language."""
     lang = (request.query_params.get("lang") or "en-IN").strip()
     if lang not in TTS_LANGS:
@@ -618,86 +636,16 @@ async def lang_cue(request):
                     headers={"Cache-Control": "public, max-age=86400"})
 
 
-FRAMES_DIR = os.path.join("/tmp", "nayansight-frames")
-os.makedirs(FRAMES_DIR, exist_ok=True)
-
-
-def keep_frame(data, tag):
-    """Keep the frame behind a read so a real failure can be looked at."""
-    try:
-        frame_id = uuid.uuid4().hex[:8]
-        with open(os.path.join(FRAMES_DIR, frame_id + "-" + tag + ".jpg"), "wb") as f:
-            f.write(data)
-        return frame_id
-    except Exception:
-        return None
-
-
-async def trace(request):
-    """One image in, the whole pipeline out as text, content and not codes.
-
-    For settling a language or a parse question with evidence: the raw parse
-    text per page, the script counts, the detected language, whether
-    translation ran, and the final text."""
-    form = await request.form()
-    upload = form.get("file")
-    if upload is None:
-        raise Fail(400, "No photo arrived.")
-    image = await upload.read()
-    target = (form.get("lang") or "te-IN").strip()
-    if target not in TTS_LANGS:
-        target = "te-IN"
-    started = time.time()
-    frame_id = keep_frame(image, "sent")
-    page = crop_to_page(image)
-    if frame_id:
-        keep_frame(page, "cropped")
-    out = ["frame %s" % frame_id,
-           "sent %d bytes, cropped %d bytes" % (len(image), len(page))]
-    try:
-        job_id = start_parse(page, "page.jpg", "image/jpeg")
-        status = wait_for_parse(job_id)
-        out.append("parse status %s" % status)
-        if status in ("completed", "partially_completed"):
-            raw = download_text(job_id)
-            out.append("RAW PARSE TEXT:\n" + raw[:4000])
-            text = clean_page_text(raw)
-            out.append("CLEANED TEXT:\n" + text[:4000])
-            counts = language_counts(text)
-            out.append("script counts: " + repr(counts))
-            source = dominant_language(text)
-            out.append("detected language: %s, target %s, translated: %s"
-                       % (source, target, source != target))
-            if source and source != target:
-                text = translate_text(text, source, target)
-                out.append("FINAL TEXT (translated):\n" + text[:4000])
-            else:
-                out.append("FINAL TEXT (no translation):\n" + text[:4000])
-            out.append("seconds %.1f" % (time.time() - started))
-    except Fail as exc:
-        out.append("FAILED: %s" % exc.message)
-    except Exception as exc:
-        out.append("ERROR: %r" % exc)
-    return Response("\n\n".join(out), media_type="text/plain; charset=utf-8")
-
-
-async def frame(request):
-    """The exact image behind a read, by the id the read reported."""
-    frame_id = (request.path_params.get("frame_id") or "").strip()
-    for tag in ("sent", "cropped"):
-        path = os.path.join(FRAMES_DIR, frame_id + "-" + tag + ".jpg")
-        if os.path.exists(path):
-            return FileResponse(path, media_type="image/jpeg")
-    raise Fail(404, "No frame with that id.")
-
-
 async def read_page(request):
     """Photo in, page text out, already split into speakable chunks."""
     form = await request.form()
     upload = form.get("file")
-    if upload is None:
+    if upload is None or not hasattr(upload, "read"):
         raise Fail(400, "No photo arrived.")
-    image = await upload.read()
+    try:
+        image = await upload.read(MAX_UPLOAD_BYTES + 1)
+    finally:
+        await upload.close()
     if not image:
         raise Fail(400, "No photo arrived.")
     if len(image) > MAX_UPLOAD_BYTES:
@@ -708,15 +656,12 @@ async def read_page(request):
         target = "te-IN"
 
     started = time.time()
-    frame_id = keep_frame(image, "sent")
     try:
-        return await _read_the_page(image, target, started, frame_id)
-    except Fail as exc:
-        # Carry the frame id in the message, so a failure on a real phone tells
-        # us exactly which photo to look at.
-        if frame_id:
-            raise Fail(exc.status, "%s [frame %s]" % (exc.message, frame_id))
-        raise
+        with Image.open(io.BytesIO(image)) as im:
+            im.verify()
+    except Exception:
+        raise Fail(400, "The uploaded file is not a valid image.")
+    return await run_in_threadpool(_read_the_page, image, target, started, form.get("capture_mode") == "perspective")
 
 
 # A photo of a duvet, a wall or a table comes back from the document parser as a
@@ -758,12 +703,10 @@ def looks_like_a_description(text):
     return False
 
 
-async def _read_the_page(image, target, started, frame_id):
+def _read_the_page(image, target, started, straightened=False):
     # Crop to the page first: Parse reads the whole frame, and anything else in
     # shot would otherwise come back as text to be read aloud.
-    page = crop_to_page(image)
-    if frame_id:
-        keep_frame(page, "cropped")
+    page = image if straightened else crop_to_page(image)
     job_id = start_parse(page, "page.jpg", "image/jpeg")
     status = wait_for_parse(job_id)
     if status not in ("completed", "partially_completed"):
@@ -789,7 +732,7 @@ async def _read_the_page(image, target, started, frame_id):
     return JSONResponse({
         "text": text,
         "chunks": split_for_speech(text),
-        "frame_id": frame_id,
+        "partial": status == "partially_completed",
         "language_counts": language_counts(text),
         "seconds": round(time.time() - started, 1),
         "source_language": source,
@@ -804,18 +747,18 @@ async def speak(request):
         body = await request.json()
     except Exception:
         raise Fail(400, "Expected JSON.")
-    text = (body.get("text") or "").strip()
+    text = (body.get("text") or "").strip() if isinstance(body, dict) and isinstance(body.get("text"), str) else ""
     if not text:
         raise Fail(400, "Nothing to speak.")
     if len(text) > MAX_CHUNK:
         raise Fail(413, "That chunk is longer than the model accepts.")
 
-    upstream = requests.post(
+    upstream = await run_in_threadpool(requests.post,
         f"{API}/text-to-speech/stream",
         headers=headers(),
         json={
             "text": text,
-            "language_code": body.get("lang") or "te-IN",
+            "language_code": body.get("lang") if body.get("lang") in TTS_LANGS else "te-IN",
             "model": tts_model(),
             "speaker": tts_speaker(),
             "output_audio_codec": "mp3",
@@ -962,7 +905,7 @@ def check(r):
     if r.status_code == 422:
         raise Fail(502, "This speech model is not enabled for this account.")
     if r.status_code >= 400:
-        raise Fail(502, "Sarvam returned %s: %s" % (r.status_code, r.text[:300]))
+        raise Fail(502, "Sarvam returned an error (%s). Please try again." % r.status_code)
 
 
 async def fail(request, exc):
@@ -975,6 +918,8 @@ app = Starlette(
     routes=[
         Route("/", index),
         Route("/guided.js", guided_js),
+        Route("/reader.js", reader_js),
+        Route("/edges.js", edges_js),
         Route("/vendor/opencv.js", vendor_opencv),
         Route("/api/cue/{key}", cue, methods=["GET"]),
         Route("/api/cue-text/{key}", cue_text, methods=["GET"]),
@@ -984,8 +929,6 @@ app = Starlette(
         Route("/api/guide-cue/{key}", guide_cue, methods=["GET"]),
         Route("/healthz", healthz),
         Route("/api/read", read_page, methods=["POST"]),
-        Route("/api/frame/{frame_id}", frame),
-        Route("/api/trace", trace, methods=["POST"]),
         Route("/api/speak", speak, methods=["POST"]),
     ],
     exception_handlers={Fail: fail, Exception: fail},

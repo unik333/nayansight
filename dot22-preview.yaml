@@ -1,0 +1,26 @@
+# Infrastructure only for the dot-22 preview deploy. This file is not part of
+# Dot's candidate: the candidate's own render.yaml is untouched. It exists so
+# the two server-side values can be carried over from the existing test service
+# without either value ever being read, typed or written down.
+services:
+  - type: web
+    name: nayansight-dot22-preview
+    runtime: python
+    plan: free
+    branch: dot-22-preview
+    buildCommand: pip install -r requirements.txt
+    startCommand: python app.py
+    healthCheckPath: /healthz
+    envVars:
+      - key: SARVAM_API_KEY
+        fromService:
+          type: web
+          name: nayansight-test14
+          envVarKey: SARVAM_API_KEY
+      - key: TTS_MODEL
+        fromService:
+          type: web
+          name: nayansight-test14
+          envVarKey: TTS_MODEL
+      - key: TTS_SPEAKER
+        value: kavitha_te_narration

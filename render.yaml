@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: telugu-page-reader
+    name: nayansight-dot22-preview
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
