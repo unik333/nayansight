@@ -26,7 +26,7 @@ from starlette.applications import Starlette
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-BUILD = "21"
+BUILD = "21a"
 
 # The eleven languages Sarvam speech and translation both cover.
 TTS_LANGS = ["te-IN", "hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
@@ -53,7 +53,7 @@ CUE_TEXT = {
     "start": "ప్రారంభించడానికి స్క్రీన్ మీద ఎక్కడైనా ఒకసారి నొక్కండి. కెమెరా తనంతట తానే తెరుచుకుంటుంది. పేజీని కెమెరా ముందు పట్టుకోండి.",
     "open": "కెమెరా ఆన్ అయింది. పేజీని కెమెరా ముందు పట్టుకోండి.",
     "shutter": "బాగుంది. ఫోటో తీస్తున్నాను.",
-    "retry": "ఈ ఫోటోలో పాఠ్యం సరిగా రాలేదు. ఫోన్‌ను పేజీ మీద స్థిరంగా పట్టుకోండి. మళ్ళీ ప్రయత్నిస్తాను.",
+    "retry": "ఫోటో పంపడం కుదరలేదు. మళ్ళీ ప్రయత్నిస్తాను.",
     "reading": "పేజీ చదువుతున్నాను. కొంచెం సేపు ఆగండి.",
     "giveup": "మూడు సార్లు ప్రయత్నించాను. ఫోన్ కెమెరా యాప్ వాడండి.",
     "welcome_back": "గత సారి మీరు ఆపిన చోటు నుంచి చదవాలంటే కంటిన్యూ ఫ్రమ్ లాస్ట్ టైమ్ బటన్ నొక్కండి. కొత్త పేజీ కోసం రీడ్ ఎ పేజ్ బటన్ నొక్కండి.",
@@ -68,7 +68,7 @@ CUE_EN = {
     "start": "Tap once anywhere on the screen to start. The camera opens by itself. Hold the page in front of the camera.",
     "open": "Camera on. Point it at the page.",
     "shutter": "That is good. Taking the photo.",
-    "retry": "That photo had almost no text. Hold the phone still over the page and I will try again.",
+    "retry": "The photo did not go through. I will try again.",
     "reading": "Reading the page. Please wait.",
     "giveup": "Three tries. Use the phone camera app instead.",
     "welcome_back": "Press Continue from last time to carry on, or Read a page for a new page.",
@@ -87,6 +87,501 @@ LANG_EN_NAME = {
     "od-IN": "Odia", "pa-IN": "Punjabi", "ta-IN": "Tamil",
 }
 FIRST_EN = ("You are reading in {name}. Press Start scanning to begin.")
+FIRST_TEXT_CACHE = {}
+FIRST_CUE_CACHE = {}
+
+
+def first_text(lang):
+    """The opening line: the reader's language, and the same words in English."""
+    if lang not in TTS_LANGS:
+        lang = "en-IN"
+    english = FIRST_EN.format(name=LANG_EN_NAME.get(lang, lang))
+    if lang == "en-IN":
+        return english, english
+    localized = FIRST_TEXT_CACHE.get(lang)
+    if localized is None:
+        try:
+            localized = translate_text(english, "en-IN", lang) or english
+        except Fail:
+            localized = english
+        FIRST_TEXT_CACHE[lang] = localized
+    return localized, english
+
+
+
+# ---------------------------------------------------------------------------
+# Page isolation and language
+#
+# Parse reads the whole frame, so anything else in shot comes back as text: a
+# laptop screen, a label, a poster. For a reader that is noise, and it is a
+# privacy problem. So the photo is cropped to the page before it is sent, and
+# lines that cannot be page text are dropped afterwards.
+# ---------------------------------------------------------------------------
+
+INDIC = re.compile("[\u0900-\u097F\u0980-\u09FF\u0A00-\u0A7F\u0A80-\u0AFF"
+                   "\u0B00-\u0B7F\u0B80-\u0BFF\u0C00-\u0C7F\u0C80-\u0CFF"
+                   "\u0D00-\u0D7F]")
+SCRIPT_LANG = [
+    ("\u0900", "\u097F", "hi-IN"), ("\u0980", "\u09FF", "bn-IN"),
+    ("\u0A00", "\u0A7F", "pa-IN"), ("\u0A80", "\u0AFF", "gu-IN"),
+    ("\u0B00", "\u0B7F", "od-IN"), ("\u0B80", "\u0BFF", "ta-IN"),
+    ("\u0C00", "\u0C7F", "te-IN"), ("\u0C80", "\u0CFF", "kn-IN"),
+    ("\u0D00", "\u0D7F", "ml-IN"),
+]
+
+
+def _otsu(hist, total):
+    sum_all = sum(i * hist[i] for i in range(256))
+    sum_b = 0.0
+    w_b = 0
+    best = -1.0
+    thr = 127
+    for t in range(256):
+        w_b += hist[t]
+        if not w_b:
+            continue
+        w_f = total - w_b
+        if not w_f:
+            break
+        sum_b += t * hist[t]
+        m_b = sum_b / w_b
+        m_f = (sum_all - sum_b) / w_f
+        between = w_b * w_f * (m_b - m_f) ** 2
+        if between > best:
+            best = between
+            thr = t
+    return thr
+
+
+def page_box(image_bytes):
+    """Bounding box of the page in a photo, or None when it is not clear."""
+    try:
+        im = Image.open(io.BytesIO(image_bytes)).convert("L")
+    except Exception:
+        return None
+    w, h = im.size
+    sw = 240
+    sh = max(1, int(h * sw / w))
+    small = im.resize((sw, sh), Image.BILINEAR)
+    data = list(small.getdata())
+    hist = [0] * 256
+    for v in data:
+        hist[v] += 1
+    thr = _otsu(hist, len(data))
+    seen = bytearray(sw * sh)
+    best = None
+    best_count = 0
+    for start in range(sw * sh):
+        if seen[start] or data[start] <= thr:
+            continue
+        stack = [start]
+        seen[start] = 1
+        count = 0
+        minx, maxx, miny, maxy = sw, -1, sh, -1
+        while stack:
+            idx = stack.pop()
+            y, x = divmod(idx, sw)
+            count += 1
+            if x < minx: minx = x
+            if x > maxx: maxx = x
+            if y < miny: miny = y
+            if y > maxy: maxy = y
+            if x and not seen[idx - 1] and data[idx - 1] > thr:
+                seen[idx - 1] = 1
+                stack.append(idx - 1)
+            if x + 1 < sw and not seen[idx + 1] and data[idx + 1] > thr:
+                seen[idx + 1] = 1
+                stack.append(idx + 1)
+            if y and not seen[idx - sw] and data[idx - sw] > thr:
+                seen[idx - sw] = 1
+                stack.append(idx - sw)
+            if y + 1 < sh and not seen[idx + sw] and data[idx + sw] > thr:
+                seen[idx + sw] = 1
+                stack.append(idx + sw)
+        if count > best_count:
+            best_count = count
+            best = (minx, miny, maxx, maxy)
+    if not best:
+        return None
+    area = best_count / float(sw * sh)
+    if area < 0.08 or area > 0.94:
+        return None                                  # nothing page shaped to crop to
+    sx = w / float(sw)
+    sy = h / float(sh)
+    pad = 0.02
+    left = max(0, int((best[0] - pad * sw) * sx))
+    top = max(0, int((best[1] - pad * sh) * sy))
+    right = min(w, int((best[2] + 1 + pad * sw) * sx))
+    bottom = min(h, int((best[3] + 1 + pad * sh) * sy))
+    if right - left < w * 0.2 or bottom - top < h * 0.2:
+        return None
+    return (left, top, right, bottom)
+
+
+def crop_to_page(image_bytes):
+    """The photo, cropped to the page when a page is clearly there."""
+    box = page_box(image_bytes)
+    if not box:
+        return image_bytes
+    try:
+        im = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+        out = io.BytesIO()
+        im.crop(box).save(out, "JPEG", quality=92)
+        return out.getvalue()
+    except Exception:
+        return image_bytes
+
+
+def language_counts(text):
+    """Characters per script, so a wrong language can be explained."""
+    counts = {}
+    for low, high, code in SCRIPT_LANG:
+        n = len(re.findall("[%s-%s]" % (low, high), text))
+        if n:
+            counts[code] = n
+    latin = len(re.findall(r"[A-Za-z]", text))
+    if latin:
+        counts["en-IN"] = latin
+    return counts
+
+
+def dominant_language(text):
+    """Which language the page is in, from the script of the most characters."""
+    counts = {}
+    for low, high, code in SCRIPT_LANG:
+        n = len(re.findall("[%s-%s]" % (low, high), text))
+        if n:
+            counts[code] = n
+    latin = len(re.findall(r"[A-Za-z]", text))
+    if latin:
+        counts["en-IN"] = latin
+    if not counts:
+        return None
+    return max(counts, key=counts.get)
+
+
+def clean_page_text(markdown):
+    """Keep page text only: no headings, no page numbers, no stray labels."""
+    lines = [ln.strip() for ln in markdown.splitlines()]
+    indic = len(INDIC.findall(markdown))
+    latin = len(re.findall(r"[A-Za-z]", markdown))
+    keep = []
+    for line in lines:
+        line = re.sub(r"^#{1,6}\s*", "", line)
+        line = re.sub(r"^[*_>]+\s*", "", line).strip()
+        if not line:
+            keep.append("")
+            continue
+        if not re.search(r"[^\W\d_]", line):
+            continue                                  # digits and punctuation only
+        if indic > latin * 2 and not INDIC.search(line):
+            continue                                  # Latin-only line on an Indic page
+        keep.append(line)
+    text = "\n".join(keep)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+TRANSLATE_LIMIT = 900          # Sarvam's translation endpoint refuses over 1000
+PARTIAL_NOTE = "Some parts of this page could not be translated."
+
+
+def _split_for_translation(text, limit=TRANSLATE_LIMIT):
+    """Chunks safely under the translation limit, cut on sentence boundaries
+    first and on word boundaries only when a single sentence is too long."""
+    pieces = []
+    for block in re.split(r"\n\s*\n", text):
+        block = block.strip()
+        if not block:
+            continue
+        if len(block) <= limit:
+            pieces.append(block)
+            continue
+        for sentence in re.split(r"(?<=[.!?\u0964\u0965])\s+", block):
+            sentence = sentence.strip()
+            while len(sentence) > limit:
+                cut = sentence.rfind(" ", 0, limit)
+                if cut <= 0:
+                    cut = limit
+                pieces.append(sentence[:cut].strip())
+                sentence = sentence[cut:].strip()
+            if sentence:
+                pieces.append(sentence)
+    merged = []
+    for piece in pieces:
+        if merged and len(merged[-1]) + len(piece) + 1 <= limit:
+            merged[-1] = merged[-1] + " " + piece
+        else:
+            merged.append(piece)
+    return merged
+
+
+def translate_text(text, source, target):
+    """Sarvam translation, in chunks the endpoint accepts, in order.
+
+    One chunk failing never kills the page: the rest still arrives, and the
+    read says plainly that part of it could not be translated."""
+    if not text.strip() or not source or source == target:
+        return text
+    pieces = _split_for_translation(text)
+    out = []
+    failed = 0
+    for piece in pieces:
+        try:
+            r = requests.post(
+                f"{API}/translate",
+                headers=headers(),
+                json={"input": piece, "source_language_code": source,
+                      "target_language_code": target},
+                timeout=120,
+            )
+        except Exception:
+            failed += 1
+            continue
+        if r.status_code != 200:
+            failed += 1
+            continue
+        out.append((r.json().get("translated_text") or "").strip())
+    if not out:
+        raise Fail(502, "The page could not be translated.")
+    if failed:
+        out.append(PARTIAL_NOTE)
+    return "\n\n".join(p for p in out if p)
+
+
+def _split_plain(text, limit):
+    pieces = []
+    buf = ""
+    for block in re.split(r"\n\s*\n", text):
+        block = block.strip()
+        if not block:
+            continue
+        if len(block) <= limit and len(buf) + len(block) + 2 <= limit:
+            buf = (buf + "\n\n" + block).strip()
+            continue
+        if buf:
+            pieces.append(buf)
+            buf = ""
+        if len(block) <= limit:
+            buf = block
+        else:
+            for i in range(0, len(block), limit):
+                pieces.append(block[i:i + limit])
+    if buf:
+        pieces.append(buf)
+    return pieces
+
+
+def tts_model():
+    """The model the deployment configured, never a name written in this file.
+
+    If a deployment forgets to set it, speech still works: the documented API
+    default is used instead of failing, because a blind reader must never meet
+    a silent 500 where a voice should be."""
+    return TTS_MODEL or "bulbul:v3"
+
+
+def tts_speaker():
+    """The configured voice when the configured model accepts persona names,
+    otherwise the documented default speaker of the fallback model."""
+    if TTS_MODEL.startswith("bulbul:v4"):
+        return TTS_SPEAKER
+    return "shubh"
+
+
+class Fail(Exception):
+    """An error that becomes a plain JSON message for the page."""
+
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+async def healthz(request):
+    """Check the service without spending a credit.
+
+    Deliberately reports whether the speech model was overridden, never which
+    model is set: a deployment may run an early-access model whose name must
+    not appear anywhere public, including here.
+    """
+    return JSONResponse({
+        "ok": True,
+        "build": BUILD,
+        "key_present": bool(KEY),
+        "speech_model_overridden": bool(TTS_MODEL),
+        "speaker": tts_speaker(),
+    })
+
+
+# No cache: a phone that kept an old copy of the page was the reason a fixed
+# build looked unchanged on a real device.
+NO_STORE = {"Cache-Control": "no-store, must-revalidate", "Pragma": "no-cache"}
+
+
+async def index(request):
+    return FileResponse(os.path.join(HERE, "index.html"), headers=NO_STORE)
+
+
+async def guided_js(request):
+    return FileResponse(os.path.join(HERE, "guided.js"), media_type="text/javascript",
+                        headers=NO_STORE)
+
+
+_OPENCV_RAW = None
+
+
+async def vendor_opencv(request):
+    """OpenCV.js for the page-boundary detector, served gzipped."""
+    global _OPENCV_RAW
+    accepts = (request.headers.get("accept-encoding") or "").lower()
+    if "gzip" in accepts:
+        with open(os.path.join(HERE, "opencv.js.gz"), "rb") as f:
+            body = f.read()
+        return Response(body, media_type="application/javascript",
+                        headers={"Content-Encoding": "gzip",
+                                 "Cache-Control": "public, max-age=604800",
+                                 "Vary": "Accept-Encoding"})
+    if _OPENCV_RAW is None:
+        import gzip as _gzip
+        with _gzip.open(os.path.join(HERE, "opencv.js.gz"), "rb") as f:
+            _OPENCV_RAW = f.read()
+    return Response(_OPENCV_RAW, media_type="application/javascript",
+                    headers={"Cache-Control": "public, max-age=604800"})
+
+
+async def cue(request):
+    """One short spoken instruction for guided capture, generated once."""
+    key = request.path_params.get("key", "")
+    text = CUE_TEXT.get(key)
+    if not text:
+        raise Fail(404, "No such cue.")
+    lang = (request.query_params.get("lang") or "te-IN").strip()
+    if lang not in TTS_LANGS:
+        lang = "te-IN"
+    audio = CUE_CACHE.get((key, lang))
+    if audio is None:
+        upstream = requests.post(
+            f"{API}/text-to-speech/stream",
+            headers=headers(),
+            json={
+                "text": text if lang == "te-IN" else translate_text(text, "te-IN", lang),
+                "language_code": lang,
+                "model": tts_model(),
+                "speaker": tts_speaker(),
+                "output_audio_codec": "mp3",
+            },
+            timeout=90,
+        )
+        if upstream.status_code != 200:
+            check(upstream)
+            raise Fail(502, "That cue could not be generated.")
+        audio = upstream.content
+        CUE_CACHE[(key, lang)] = audio
+    return Response(audio, media_type="audio/mpeg",
+                    headers={"Cache-Control": "public, max-age=86400"})
+
+
+async def cue_text(request):
+    """The words of a cue: the reader's language first, then English.
+
+    The screen has to say what the voice is saying. The voice speaks the cue in
+    the reader's language, so the status line shows that line and its English
+    meaning, and a sighted helper reads the same instruction the reader hears.
+    """
+    key = request.path_params.get("key", "")
+    text = CUE_TEXT.get(key)
+    if not text:
+        raise Fail(404, "No such cue.")
+    lang = (request.query_params.get("lang") or "te-IN").strip()
+    if lang not in TTS_LANGS:
+        lang = "te-IN"
+    localized = CUE_TEXT_CACHE.get((key, lang))
+    if localized is None:
+        localized = text if lang == "te-IN" else translate_text(text, "te-IN", lang)
+        CUE_TEXT_CACHE[(key, lang)] = localized
+    return JSONResponse({"text": localized, "english": CUE_EN.get(key, ""), "lang": lang})
+
+
+async def first_text_route(request):
+    """The opening line as text, so the screen names the language too."""
+    lang = (request.query_params.get("lang") or "en-IN").strip()
+    localized, english = first_text(lang)
+    return JSONResponse({"text": localized, "english": english, "lang": lang},
+                        headers=NO_STORE)
+
+
+async def first_cue(request):
+    """The opening line as speech, in the reader's language."""
+    lang = (request.query_params.get("lang") or "en-IN").strip()
+    if lang not in TTS_LANGS:
+        lang = "en-IN"
+    audio = FIRST_CUE_CACHE.get(lang)
+    if audio is None:
+        localized, _ = first_text(lang)
+        upstream = requests.post(
+            f"{API}/text-to-speech/stream",
+            headers=headers(),
+            json={
+                "text": localized,
+                "language_code": lang,
+                "model": tts_model(),
+                "speaker": tts_speaker(),
+                "output_audio_codec": "mp3",
+            },
+            timeout=90,
+        )
+        if upstream.status_code != 200:
+            check(upstream)
+            raise Fail(502, "The opening line could not be generated.")
+        audio = upstream.content
+        FIRST_CUE_CACHE[lang] = audio
+    return Response(audio, media_type="audio/mpeg",
+                    headers={"Cache-Control": "public, max-age=86400"})
+
+
+GUIDE_EN = {
+    "wait": "Still reading the page. One moment.",
+    "hold": "Hold still for a second.",
+    "auto_ready": "The camera takes the photo by itself. Hold the phone over the page.",
+    "partial": "I am reading the words I can see. Some parts of the page may be missing.",
+}
+GUIDE_CACHE = {}
+
+
+async def guide_cue(request):
+    """A spoken framing hint or correction, in the reader's language."""
+    key = request.path_params.get("key", "")
+    english = GUIDE_EN.get(key)
+    if not english:
+        raise Fail(404, "No such guidance.")
+    lang = (request.query_params.get("lang") or "en-IN").strip()
+    if lang not in TTS_LANGS:
+        lang = "en-IN"
+    cached = GUIDE_CACHE.get((key, lang))
+    if cached is None:
+        spoken = english if lang == "en-IN" else translate_text(english, "en-IN", lang)
+        upstream = requests.post(
+            f"{API}/text-to-speech/stream",
+            headers=headers(),
+            json={
+                "text": spoken,
+                "language_code": lang,
+                "model": tts_model(),
+                "speaker": tts_speaker(),
+                "output_audio_codec": "mp3",
+            },
+            timeout=90,
+        )
+        if upstream.status_code != 200:
+            check(upstream)
+            raise Fail(502, "That guidance could not be generated.")
+        cached = {"audio": upstream.content, "text": spoken, "english": english}
+        GUIDE_CACHE[(key, lang)] = cached
+    if (request.query_params.get("text") or "") == "1":
+        return JSONResponse({"text": cached["text"], "english": cached["english"], "lang": lang},
+                            headers=NO_STORE)
+    return Response(cached["audio"], media_type="audio/mpeg",
+                    headers={"Cache-Control": "public, max-age=86400"})
 
 
 LANG_CUE_EN = "Reading language is now {name}."
