@@ -1,4 +1,4 @@
-# NayanSight — independent recovery candidate dot-22
+# NayanSight — independent recovery candidate dot-23
 
 NayanSight aims to let blind and low-vision readers photograph printed material and hear it in their selected reading language. It uses Sarvam Document AI, translation when applicable, and text-to-speech. This candidate is derived from the supplied build 21a handover (commit 188a3d0); it is **not deployed** and is not a proven Android/TalkBack release.
 
@@ -23,7 +23,7 @@ pip install -r requirements.txt
 python app.py
 ```
 
-Use your existing server environment variables (see .env.example). Keep SARVAM_API_KEY and TTS_MODEL server-side, never commit or share them. Camera permission needs a secure HTTPS origin or localhost. GET /healthz should report build dot-22.
+Use your existing server environment variables (see .env.example). Keep SARVAM_API_KEY and TTS_MODEL server-side, never commit or share them. Camera permission needs a secure HTTPS origin or localhost. GET /healthz should report build dot-23.
 
 ## Verification
 
@@ -31,7 +31,7 @@ Offline server regression: `python -m unittest discover -s tests/dot -p test_ser
 
 Real-device acceptance gate (required before deployment):
 
-1. In Android Chrome, open a test URL with TalkBack on. Confirm the build footer is dot-22 and the start button is reachable. Choose Telugu, ensure it is selected, and activate Start scanning.
+1. In Android Chrome, open a test URL with TalkBack on. Confirm the build footer is dot-23 and the start button is reachable. Choose Telugu, ensure it is selected, and activate Start scanning.
 2. Hold the phone over a full printed page, including a Telugu page and an English page translated into Telugu. Confirm the first audible sentence matches source meaning; listen through all paragraphs without unexpected stops.
 3. Scan a loose sheet on a contrasting background and an angled document. Confirm the green outline matches the page rather than furniture. In ?diag=1, expect capture mode perspective when a stable boundary is verified. Then scan an open book, where the full-frame fallback may be used. Confirm it reads visible words and does not claim page completeness.
 4. Aim at a non-text patterned surface: it must fail honestly, not read a description. Confirm retry/cancel and camera permission recovery.
@@ -39,3 +39,6 @@ Real-device acceptance gate (required before deployment):
 6. Test actual languages before claiming support. The selector exposes 11 options including English. OCR language is estimated by script, so Hindi/Marathi and mixed-script handling need additional validation.
 
 The production service and existing 21a test service were not changed. Do not promote this candidate without a true-device pass. Update README/demo/public URL together with the deployed version. Do not claim validated accessibility without real blind/low-vision user testing.
+
+## dot-23 changes
+Headings are separate reading blocks when the parser marks them or returns a clear quoted chapter title. Translation preserves block boundaries, and narrowly matched trailing parser status messages are removed. Stable detected page outlines yield measured directional cues; unclear corners retain full-frame fallback rather than false precision. The exact phone behavior and spoken language need verification on Android before promotion.

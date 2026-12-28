@@ -1,56 +1,14 @@
-# dot-22 independent recovery — verification
+# NayanSight dot-23 candidate
 
-Base: handover ZIP for commit 188a3d0 (21a). The original ZIP matches the SHA-256 supplied by Drive. No production or candidate service has been changed.
+Based on dot-22; separate preview, no production deployment. Addresses Android feedback from 28 Dec: merged title/body and a trailing parser no-text message despite successful extraction, plus insufficient directional guidance.
 
-## Results
+## Changes
+- Preserve distinct Markdown headings and explicitly separated paragraphs before translation and speech. Recognize a short quoted opening chapter title when followed by a body line. Translate blocks separately rather than merging, and use independent speech chunks with a 400 ms pause between them.
+- Strip a narrow allowlist of standalone trailing parser status messages before OCR content is translated, and the observed Telugu variant after translation. A page containing only such status text is rejected. Not a general guarantee against every possible OCR hallucination.
+- On a stably detected page quadrilateral, give measured left/right/vertical movement or parallel-phone guidance, with localized spoken cues and accessible status. A centered stable page gets a green outline and perspective correction on the actual captured frame. No repeated distance guesses. When corners cannot be determined, clearly report uncertainty and retain the book-page/full-frame fallback with OCR validation. This is not an Adobe Scan parity claim; page edge detection and native voice still need actual Android verification.
+- Camera, OCR, speech cancellation and separate preview service from dot-22 retained. No production changes or secret values included.
 
-**13/13 server regressions passed.** These use local mocks, not Sarvam credits, and cover valid/short/numeric/mixed text, empty text, image description rejection, partial status, translation boundaries and failure, speech chunk length, invalid image, disabled public frame access, route health, and avoiding a second crop of perspective-corrected frames.
-
-**8/8 mobile-sized Chromium browser regressions passed** (synthetic camera feed and stub read/speech endpoints):
-
-- Normal: one camera session, one upload, two paragraphs; full-frame capture.
-- Failed image then Retry: two separate uploads, no speech for the refused result, successful retry.
-- Cancel during pending read: one request, no speech after cancellation.
-- Failed speech: two attempts, then an accessible Continue reading control, no uncontrolled retry.
-- Camera permission denied, then recovered: retry launches a new session.
-- Stop and Continue: cancelled playback does not keep talking; playback completes after explicit Continue.
-- Language selection: reading request and both paragraph speech requests use the chosen Telugu code.
-- Angled synthetic loose page: four corners detected, stable and rechecked, one perspective-corrected upload, two paragraphs.
-
-These are **simulated tests**, not real-world accuracy or blind-user validation. The provider is stubbed and audio is a test tone, not document speech. Actual Sarvam OCR, translation and voice quality, Android camera focus and TalkBack must be measured before promotion.
-
-## Deploy only to an isolated test service
-
-Create a branch from the handover commit (or a separate repo if preferred), overlay the candidate files, and create a separate HTTPS Render test service. Reuse the owner's existing server-side environment values securely; do not expose them in chat or commit files. Health must say `dot-22`. Do not merge into main, change the existing public link, or overwrite the 21a service without owner approval. Test the URL from a signed-out Android browser. The real phone acceptance checklist is in README.md.
-
-## Important limits
-
-- The scanner borrows the interaction idea of Adobe Scan (stable page boundary, perspective warp, automatic capture), not its implementation. Page-boundary recognition can miss or mistake paper edges; full-frame fallback is intentional.
-- Rejecting obvious scene descriptions is heuristic. A non-text scene test on the actual provider is essential. No guarantee of perfect OCR.
-- The 11 language options include English; Devanagari-language discrimination and mixed-script language inference are not proven.
-- The new browser camera flow is independent of the old global gesture handler. A true Android session is still needed to confirm consent, focus and playback.
-- No early-access speech model details, API values, personal photos or old demo footage are included.
-
-## Server test output
-
-```
-test_translation_error_not_silent (test_server.TestServer.test_translation_error_not_silent) ... ok
-
-----------------------------------------------------------------------
-Ran 13 tests in 0.968s
-
-OK
-```
-
-## Browser test output
-
-```
-PASS normal read 1 speech 2 capture ['frame']
-PASS rejected_then_retry read 2 speech 2 capture ['frame', 'frame']
-PASS cancel_pending read 1 speech 0 capture ['frame']
-PASS speech_failure read 1 speech 2 capture ['frame']
-PASS camera_permission read 1 speech 2 capture ['frame']
-PASS stop_resume read 1 speech 3 capture ['frame']
-PASS language_change read 1 speech 2 capture ['frame']
-PASS page_edges read 1 speech 2 capture ['perspective']
-```
+## Verification
+- 17/17 mocked server tests passed, including title separated from following text before translation, chapter number/quoted heading, trailing parser notes, no-text failure, mixed-language content, translation limits and existing privacy endpoints.
+- 9/9 Android-sized Chromium tests passed using synthetic camera and mocked OCR/audio: normal, rejected then retry, cancel pending, speech failure, camera permission, stop/resume, language change, centered perspective capture, and an off-center page moved into the center after a measured left correction.
+- Real Sarvam and Android TalkBack are not verified for this revision. Use the same book page, then a loose page on contrasting background. Confirm the chapter title is separately spoken, no bogus final warning, guidance is appropriate when off-center, and the correct document is read. Do not promote until verified.

@@ -1,13 +1,13 @@
-# Infrastructure only for the dot-22 preview deploy. This file is not part of
-# Dot's candidate: the candidate's own render.yaml is untouched. It exists so
-# the two server-side values can be carried over from the existing test service
-# without either value ever being read, typed or written down.
+# Infrastructure only for the dot-23 preview deploy. Not part of Dot's
+# candidate: the candidate's own render.yaml is untouched. This file carries
+# the two server-side values over by reference from nayansight-test14 so that
+# neither value is read, typed or written down anywhere.
 services:
   - type: web
-    name: nayansight-dot22-preview
+    name: nayansight-dot23-preview
     runtime: python
     plan: free
-    branch: dot-22-preview
+    branch: dot-23-preview
     buildCommand: pip install -r requirements.txt
     startCommand: python app.py
     healthCheckPath: /healthz

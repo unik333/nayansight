@@ -180,6 +180,21 @@
       return {points,w:r.w,h:r.h,area:q.areaFrac};
     }catch(e){return null;}
   }
+  // Direction is based on a stable, credible quad, not pixel brightness.
+  // "left" and "right" mean phone movement in the camera preview axes.
+  function guidance(q){
+    if(!q)return 'edges_unclear';
+    const c=centroid(q.points), dx=c[0]/q.w-.5,dy=c[1]/q.h-.5;
+    if(Math.abs(dx)>.105&&Math.abs(dx)>=Math.abs(dy))return dx<0?'move_left':'move_right';
+    if(Math.abs(dy)>.105)return dy<0?'move_top':'move_bottom';
+    const [tl,tr,br,bl]=q.points;
+    const wt=Math.hypot(tr[0]-tl[0],tr[1]-tl[1]),wb=Math.hypot(br[0]-bl[0],br[1]-bl[1]);
+    const hl=Math.hypot(bl[0]-tl[0],bl[1]-tl[1]),hr=Math.hypot(br[0]-tr[0],br[1]-tr[1]);
+    if(Math.min(wt,wb)/Math.max(wt,wb)<.73||Math.min(hl,hr)/Math.max(hl,hr)<.73)return 'tilt';
+    // No distance guess when the edges aren't visible or page size is unknown.
+    // An adequately centered, credible quad can be perspective-corrected.
+    return 'hold';
+  }
   function same(a,b){
     if(!a||!b||a.w!==b.w||a.h!==b.h)return false;
     const d=Math.hypot(a.w,a.h);
@@ -203,5 +218,5 @@
       return cropToQuad(shot,padded,w,h)?.canvas||null;
     }catch(e){return null;}
   }
-  window.DocumentEdges={load:loadDetector,find,same,straighten,ready:()=>cvReady};
+  window.DocumentEdges={load:loadDetector,find,same,straighten,guidance,ready:()=>cvReady};
 })();

@@ -26,6 +26,8 @@
     select.disabled=['opening','camera','reading','playing','paused','recap'].includes(name);
     if(focusOn) focus(focusOn);
   }
+  const GUIDE_TEXT={move_left:'Move the phone slightly left.',move_right:'Move the phone slightly right.',move_top:'Move the phone slightly towards its top edge.',move_bottom:'Move the phone slightly towards its bottom edge.',tilt:'Hold the phone parallel to the page.',hold:'Page edges detected. Hold still.',edges_unclear:'Page edges are unclear. Hold the phone flat over the page.'};
+  const GUIDE_TE={move_left:'ఫోన్‌ను కొంచెం ఎడమ వైపుకు జరపండి.',move_right:'ఫోన్‌ను కొంచెం కుడి వైపుకు జరపండి.',move_top:'ఫోన్‌ను పై అంచు వైపుకు కొంచెం జరపండి.',move_bottom:'ఫోన్‌ను కింది అంచు వైపుకు కొంచెం జరపండి.',tilt:'ఫోన్‌ను పేజీకి సమాంతరంగా పట్టుకోండి.',hold:'పేజీ అంచులు కనిపిస్తున్నాయి. ఫోన్‌ను కదపకండి.',edges_unclear:'పేజీ అంచులు స్పష్టంగా కనిపించడం లేదు. ఫోన్‌ను పేజీ పైన సమాంతరంగా పట్టుకోండి.'};
   function currentLang(){return select.value||'en-IN';}
   function initialLang(){
     try{const saved=localStorage.getItem(LANG_KEY);if(LANGS[saved])return saved;}catch(e){}
@@ -136,7 +138,12 @@
       ()=>{if(!valid(id))return;show('camera',['shutter','stopTrying'],'shutter');say('Point the phone at the page. Hold still. The photo is automatic.');},
       (file,mode)=>{if(valid(id))read(file,id,mode);},
       msg=>failure(id,msg),
-      ()=>{if(valid(id)&&state==="camera")say("Page edges detected. Hold still.");}
+      key=>{
+        if(!valid(id)||state!=="camera"||!GUIDE_TEXT[key])return;
+        silence(); log('guidance '+key);
+        say(readingLang==='te-IN'?GUIDE_TE[key]:GUIDE_TEXT[key],readingLang==='te-IN'?'te-IN':'en-IN');
+        cue(key,id,2000);
+      }
     );
   }
   function rejectMessage(code){
@@ -213,6 +220,7 @@
           say('Audio did not start. Choose Continue reading to retry this paragraph.');return;
         }
         speechCache.delete(i);position++;
+        if(position<chunks.length)await timeout(400);
       }catch(e){
         if(!valid(id)||epoch!==cueEpoch||stopped)return;
         show('paused',['resume','again','recap'],'resume');

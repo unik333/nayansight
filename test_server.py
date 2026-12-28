@@ -30,6 +30,28 @@ class TestServer(unittest.TestCase):
     def test_mixed_script_preserved(self):
         self.assertIn('English 10',app.clean_page_text('తెలుగు పాఠం చదువుతున్నాము. తెలుగు పుస్తకం.\nEnglish 10\n2026'))
         self.assertIn('2026',app.clean_page_text('తెలుగు\n2026'))
+    def test_heading_is_separate(self):
+        r=self.parse('# Sample chapter\nThis is the first paragraph.\n\nSecond paragraph.\n\nThere is no recognizable text in this image.')
+        self.assertEqual(r.status_code,200)
+        self.assertEqual(r.json()['chunks'],['Sample chapter','This is the first paragraph.','Second paragraph.'])
+        self.assertNotIn('recognizable text',r.json()['text'])
+    def test_quoted_chapter_title(self):
+        self.assertEqual(app.split_for_speech(app.clean_page_text('1\n“Sample chapter\nwith a long title”\nOpening paragraph.')),['1 “Sample chapter with a long title”','Opening paragraph.'])
+    def test_no_text_note_is_not_a_page(self):
+        self.assertEqual(self.parse('There is no recognizable text in this image.').status_code,502)
+    def test_translation_keeps_heading_boundaries(self):
+        calls=[]
+        class R:
+            status_code=200
+            def __init__(self,text):self.text=text
+            def json(self):return {'translated_text':self.text}
+        def translate(*args,**kwargs):
+            calls.append(kwargs['json']['input'])
+            return R('శీర్షిక' if len(calls)==1 else 'పేరా.\n\nఈ చిత్రంలో గుర్తించదగినంత text లేదు.')
+        with patch.object(app,'headers',return_value={}),patch.object(app.requests,'post',side_effect=translate):
+            r=self.parse('# Chapter title\nOpening paragraph.',target='te-IN')
+        self.assertEqual(calls,['Chapter title','Opening paragraph.'])
+        self.assertEqual(r.json()['chunks'],['శీర్షిక','పేరా.'])
     def test_translation_bounds(self):
         text=('A sentence with punctuation. '*100)
         parts=app._split_for_translation(text)
@@ -48,7 +70,7 @@ class TestServer(unittest.TestCase):
         self.assertEqual(self.client.get('/api/frame/12345678').status_code,404)
         self.assertEqual(self.client.post('/api/trace').status_code,404)
     def test_build_and_scripts(self):
-        self.assertEqual(self.client.get('/healthz').json()['build'],'dot-22')
+        self.assertEqual(self.client.get('/healthz').json()['build'],'dot-23')
         self.assertEqual(self.client.get('/reader.js').status_code,200)
         self.assertEqual(self.client.get('/guided.js').status_code,200)
     def test_perspective_skips_second_crop(self):

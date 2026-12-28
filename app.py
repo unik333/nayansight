@@ -27,7 +27,7 @@ from starlette.responses import FileResponse, JSONResponse, Response, StreamingR
 from starlette.routing import Route
 from starlette.concurrency import run_in_threadpool
 
-BUILD = "dot-22"
+BUILD = "dot-23"
 
 # The eleven languages Sarvam speech and translation both cover.
 TTS_LANGS = ["te-IN", "hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
@@ -64,6 +64,16 @@ CUE_TEXT = {
     "failed_read": "ఈ ఫోటోలో చదవగలిగే పదాలు కనిపించలేదు. మళ్లీ ప్రయత్నించండి.",
     "camera_error": "కెమెరా తెరుచుకోలేదు. మళ్లీ ప్రయత్నించండి.",
 }
+CUE_TEXT.update({
+    "move_left": "ఫోన్‌ను కొంచెం ఎడమ వైపుకు జరపండి.",
+    "move_right": "ఫోన్‌ను కొంచెం కుడి వైపుకు జరపండి.",
+    "move_top": "ఫోన్‌ను పై అంచు వైపుకు కొంచెం జరపండి.",
+    "move_bottom": "ఫోన్‌ను కింది అంచు వైపుకు కొంచెం జరపండి.",
+    "tilt": "ఫోన్‌ను పేజీకి సమాంతరంగా పట్టుకోండి.",
+    "closer": "ఫోన్‌ను పేజీకి కొంచెం దగ్గరగా తీసుకురండి.",
+    "hold": "పేజీ అంచులు కనిపిస్తున్నాయి. ఫోన్‌ను కదపకండి.",
+    "edges_unclear": "పేజీ అంచులు స్పష్టంగా కనిపించడం లేదు. ఫోన్‌ను పేజీ పైన సమాంతరంగా పట్టుకోండి.",
+})
 CUE_CACHE = {}
 
 # The same cues in English, so the screen can show what the voice is saying.
@@ -82,6 +92,16 @@ CUE_EN = {
     "failed_read": "Could not read this photo. Choose Start scanning to try again.",
     "camera_error": "The camera did not open. Choose Start scanning to try again.",
 }
+CUE_EN.update({
+    "move_left": "Move the phone slightly left.",
+    "move_right": "Move the phone slightly right.",
+    "move_top": "Move the phone slightly towards its top edge.",
+    "move_bottom": "Move the phone slightly towards its bottom edge.",
+    "tilt": "Hold the phone parallel to the page.",
+    "closer": "Move the phone a little closer to the page.",
+    "hold": "Page edges detected. Hold still.",
+    "edges_unclear": "Page edges are unclear. Hold the phone flat over the page.",
+})
 CUE_TEXT_CACHE = {}
 
 # The first thing a new reader needs to know is which language the app will
@@ -267,21 +287,51 @@ def dominant_language(text):
     return max(counts, key=counts.get)
 
 
+# Remove only standalone parser failure boilerplate, not arbitrary lines
+# containing similar words. An OCR status must not be read as document content.
+PARSER_NOTE = re.compile(
+    r"(?:there (?:is|was) no (?:recogniz(?:able|ed)|readable|discernible|detectable|legible|visible) text (?:in|on) (?:this|the) (?:image|picture|photo)|"
+    r"no (?:recogniz(?:able|ed)|readable|discernible|detectable|legible|visible) text (?:was |is )?(?:found|detected)(?: (?:in|on) (?:this|the) (?:image|picture|photo))?|"
+    r"(?:i )?(?:cannot|could not) (?:read|recognize|detect) (?:any )?(?:text|words) (?:in|from) (?:this|the) (?:image|picture|photo)|"
+    r"ఈ చిత్రంలో గుర్తించదగినంత (?:text|వచనం|పాఠ్యం) లేదు)[.!。]?",
+    re.I
+)
+
+
+def strip_parser_notes(text):
+    lines = text.splitlines()
+    # Boilerplate may follow a legitimate page or be the only result.
+    while lines and (not lines[-1].strip() or PARSER_NOTE.fullmatch(lines[-1].strip().strip("*_"))):
+        lines.pop()
+    return "\n".join(lines).strip()
+
+
 def clean_page_text(markdown):
-    """Keep page text only: no headings, no page numbers, no stray labels."""
-    lines = [ln.strip() for ln in markdown.splitlines()]
+    """Retain headings and paragraph boundaries before translation and speech."""
+    lines = [ln.strip() for ln in strip_parser_notes(markdown).splitlines()]
     keep = []
     for line in lines:
-        line = re.sub(r"^#{1,6}\s*", "", line)
+        heading = re.match(r"^#{1,6}\s+(.+)$", line)
+        bold = re.fullmatch(r"\*\*(.+)\*\*", line)
+        if heading or bold:
+            value = (heading or bold).group(1).strip().strip("*_")
+            keep.extend(["", value, ""])
+            continue
         line = re.sub(r"^[*_>]+\s*", "", line).strip()
         if not line:
             keep.append("")
             continue
         if not any(ch.isalnum() for ch in line):
-            continue                                  # punctuation only
+            continue
         keep.append(line)
-    text = "\n".join(keep)
-    return re.sub(r"\n{3,}", "\n\n", text).strip()
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(keep)).strip()
+    # A short quoted chapter title may be emitted as plain lines, with the
+    # opening paragraph on the next line. Only split at a closed opening quote.
+    match = re.match(r'^(?:(\d{1,3})\s*\n\s*)?([“"‘].{1,220}?[”"’])\s*\n(?=\S)', text, re.S)
+    if match:
+        title = " ".join(x for x in (match.group(1), " ".join(match.group(2).split())) if x)
+        text = title + "\n\n" + text[match.end():]
+    return text
 
 
 TRANSLATE_LIMIT = 900          # Sarvam's translation endpoint refuses over 1000
@@ -309,13 +359,7 @@ def _split_for_translation(text, limit=TRANSLATE_LIMIT):
                 sentence = sentence[cut:].strip()
             if sentence:
                 pieces.append(sentence)
-    merged = []
-    for piece in pieces:
-        if merged and len(merged[-1]) + len(piece) + 1 <= limit:
-            merged[-1] = merged[-1] + " " + piece
-        else:
-            merged.append(piece)
-    return merged
+    return pieces
 
 
 def translate_text(text, source, target):
@@ -724,7 +768,7 @@ def _read_the_page(image, target, started, straightened=False):
     source = dominant_language(text)
     translated = False
     if source and source != target:
-        text = translate_text(text, source, target)
+        text = strip_parser_notes(translate_text(text, source, target))
         translated = True
     if not text.strip():
         raise Fail(502, "No text was found on this page.")
@@ -816,20 +860,7 @@ def split_for_speech(text, limit=MAX_CHUNK):
                 buffer = sentence
         if buffer:
             chunks.append(buffer)
-    # A page number or a stray heading can land in a chunk of its own, and the
-    # reader then says "six" and waits for a tap. Merge short chunks into a
-    # neighbour whenever the per-request limit allows.
-    merged = []
-    for chunk in chunks:
-        if (
-            merged
-            and (len(chunk) < MIN_CHUNK or len(merged[-1]) < MIN_CHUNK)
-            and len(merged[-1]) + len(chunk) + 1 <= limit
-        ):
-            merged[-1] = merged[-1] + " " + chunk
-        else:
-            merged.append(chunk)
-    return merged
+    return chunks
 
 
 def start_parse(image, filename, content_type):

@@ -7,10 +7,10 @@
   const sample = document.createElement('canvas');
   const ctx = sample.getContext('2d', {willReadFrequently: true});
   const outline=document.getElementById('pageOutline'), polygon=document.getElementById('pagePolygon');
-  let boundary=null,boundaryTicks=0,ticks=0;
+  let boundary=null,boundaryTicks=0,ticks=0,lastGuide=null,lastGuideAt=0;
   let generation = 0, stream = null, timer = null, running = false, capturing = false;
   let startedAt = 0, last = null, steady = 0;
-  const SETTLE_MS = 1200, FALLBACK_MS = 2600, DEADLINE_MS = 4500, TICK_MS = 150;
+  const SETTLE_MS = 1750, FALLBACK_MS = 5200, DEADLINE_MS = 9500, TICK_MS = 150;
   function release() {
     if (timer) clearTimeout(timer);
     timer = null;
@@ -34,7 +34,7 @@
       video.srcObject = stream; video.hidden = false;
       await video.play();
       if (id !== generation) return;
-      running = true; startedAt = performance.now(); last = null; steady = 0;boundary=null;boundaryTicks=0;ticks=0;
+      running = true; startedAt = performance.now(); last = null; steady = 0;boundary=null;boundaryTicks=0;ticks=0;lastGuide=null;lastGuideAt=0;
       window.DocumentEdges?.load();
       onReady();
       function loop() {
@@ -60,12 +60,23 @@
                 outline.setAttribute('viewBox','0 0 '+current.w+' '+current.h);
                 polygon.setAttribute('points',current.points.map(p=>p.join(',')).join(' '));
                 outline.hidden=false;
-                if(boundaryTicks===2 && onGuide)onGuide();
+                
               }
             } else {boundary=null;boundaryTicks=0;outline.hidden=true;}
           }
-          if ((elapsed >= SETTLE_MS && steady>=3 && boundaryTicks>=3) ||
-              (elapsed >= FALLBACK_MS && steady >= 5) || elapsed >= DEADLINE_MS) {
+          const guide=boundaryTicks>=3?window.DocumentEdges.guidance(boundary):null;
+          // Give one measured correction at a time. Never keep repeating the
+          // same cue, and never let uncertain geometry veto a book page.
+          if(guide && guide!==lastGuide && (lastGuide===null||elapsed-lastGuideAt>=2400)){
+            lastGuide=guide;lastGuideAt=elapsed;onGuide?.(guide);
+          } else if(!guide && elapsed>=2800 && lastGuide===null){
+            lastGuide='edges_unclear';lastGuideAt=elapsed;onGuide?.(lastGuide);
+          }
+          const centered=guide==='hold';
+          const needsAdjustment=guide&&guide!=='hold';
+          if ((elapsed >= SETTLE_MS && steady>=3 && centered && elapsed-lastGuideAt>=800) ||
+              (elapsed >= FALLBACK_MS && steady >= 5 && !needsAdjustment) ||
+              elapsed >= DEADLINE_MS) {
             capture(id,onFrame,onError); return;
           }
         } else if (elapsed > 10000) {
@@ -89,7 +100,7 @@
       shot.width = Math.round(video.videoWidth*scale); shot.height = Math.round(video.videoHeight*scale);
       shot.getContext('2d').drawImage(video,0,0,shot.width,shot.height);
       // Recheck the exact captured frame to avoid a stale or wrong crop.
-      const corrected=boundaryTicks>=3?window.DocumentEdges?.straighten(shot,boundary):null;
+      const corrected=boundaryTicks>=3&&window.DocumentEdges.guidance(boundary)==='hold'?window.DocumentEdges?.straighten(shot,boundary):null;
       const output=corrected||shot;
       const mode=corrected?'perspective':'frame';
       release();
