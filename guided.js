@@ -40,18 +40,16 @@
     edgeDensityMin: 0.004,       // below this the frame holds no paper at all
     guideGapMs: 4000,            // never repeat a guidance line faster than this
 
-    /* Build 17: adaptive capture. Corners are used when they exist; when they
-     * do not, the frame is captured on what can actually be measured in it -
-     * text that is sharp, lit and holding still - and the reader is told that
-     * some of the page may be missing. Measured on his own book photo and on
-     * the test set: text-rich frames give edge variance 412-3067 and ink
-     * 0.047-0.14, a blurred page 1-78 and ink 0, a dark frame 21 and ink 0,
-     * a blank table 8 and ink 0. */
-    legibleSharp: 200,           // edge variance: below this the text is not readable
-    legibleInk: 0.02,            // share of the frame that is strong edges: text is present
-    legibleFrames: 9,            // ~1.1 s of a readable frame holding still
-    paperFrac: 0.15,             // share of the frame brighter than 150: paper is in shot
-    legibleMove: 8               // mean frame-to-frame change that still counts as still
+    /* Build 21: the camera always takes the photo. A real phone frame is never
+     * refused on what it looks like - his own book page was refused for thirty
+     * seconds by the sharpness and ink gates, which is worse than a bad photo,
+     * because a bad photo can be answered and a refused one cannot. Corners are
+     * still used when they are there, because they let the page be straightened
+     * and cropped. Otherwise the frame is taken once it holds still for a
+     * moment, or after four seconds regardless. */
+    shootAfterMs: 4000,          // the photo is taken by this time no matter what
+    steadyFrames: 6,             // ~0.7 s of a frame that is not moving
+    steadyMove: 8                // mean frame-to-frame change that counts as still
   };
 
   var CUE_TEXT = {
@@ -249,10 +247,8 @@
     lastQuad = null;
     lastArea = 0;
     stableCount = 0;
-    legibleCount = 0;
+    steadyCount = 0;
     lastGuideKey = '';
-    nothingSince = 0;
-    nothingSaid = false;
     if (window.showCameraControls) window.showCameraControls(false);
   }
 
@@ -290,25 +286,14 @@
     };
     if (d.capture) {
       stableCount = 0;
-      legibleCount = 0;
+      steadyCount = 0;
       lastQuad = null;
       lastGuideKey = '';
-      nothingSince = 0;
-      nothingSaid = false;
       takeShot(d);
       setTimeout(loop, CFG.analysisIntervalMs);
       return;
     }
-    if (d.key) {
-      guideSpeak(d.key);
-      if ((d.key === 'blur' || d.key === 'none' || d.key === 'dark') && !nothingSince) nothingSince = Date.now();
-      if (nothingSince && !nothingSaid && Date.now() - nothingSince > NOTHING_MS) {
-        nothingSaid = true;
-        guideSpeak('stillnothing', true);
-      }
-    } else {
-      nothingSince = 0;
-    }
+    if (d.key) guideSpeak(d.key);
     setTimeout(loop, CFG.analysisIntervalMs);
   }
 
@@ -327,7 +312,7 @@
   var lastQuad = null;
   var lastArea = 0;
   var stableCount = 0;
-  var legibleCount = 0;
+  var steadyCount = 0;
   var lastGuideKey = '';
   var lastGuideAt = 0;
 
@@ -507,14 +492,11 @@
    * in it is never told to move, because a blind reader has no way to judge
    * whether that helped. */
   function decide(b, m) {
-    if (m.mean < CFG.darkMean) return { key: 'dark', still: 0 };
-
     /* 1. Corners first: they are the only evidence that the whole page is in
      * the picture, and they let the page be straightened and cropped. */
     if (b) {
       var inside = [], k;
       for (k = 0; k < b.quads.length; k++) if (!b.quads[k].onBorder) inside.push(b.quads[k]);
-      if (inside.length > 1) return { key: 'multiple', still: 0 };
       if (inside.length === 1) {
         var q = inside[0];
         var diag = Math.hypot(b.w, b.h);
@@ -532,10 +514,6 @@
         lastQuad = q.quad.map(function (pt) { return [pt[0], pt[1]]; });
         lastArea = q.areaFrac;
         if (stableCount >= CFG.stableFrames) {
-          /* A boundary can be found in a frame whose writing is not readable
-           * at all - a blurred photo of a page still has page-shaped edges.
-           * Corners only earn a capture when the text in the frame is sharp. */
-          if (m.edgeVar < CFG.legibleSharp) return { key: 'blur', still: stableCount };
           return { capture: true, mode: 'quad', quadPoints: q.quad, detW: b.w, detH: b.h,
                    completeness: 'full', still: stableCount };
         }
@@ -543,25 +521,18 @@
       }
     }
 
-    /* 2. No usable corners. Capture on the text itself once it is sharp, lit
-     * and holding still. The completeness of the page is unknown, so the
-     * reader is told so before the reading starts. */
-    var readable = m.edgeVar >= CFG.legibleSharp && m.ink >= CFG.legibleInk;
-    if (readable) {
-      if (m.motion <= CFG.legibleMove) legibleCount++;
-      else legibleCount = 1;
-      if (legibleCount >= CFG.legibleFrames) {
-        return { capture: true, mode: 'legible', quadPoints: null, completeness: 'partial',
-                 still: legibleCount };
-      }
-      return { key: 'hold', still: legibleCount };
+    /* 2. No usable corners. Take the photo anyway: steady for a moment, or the
+     * four-second deadline, whichever comes first. What is in the frame is the
+     * server's question to answer, not the camera's. */
+    if (m.motion <= CFG.steadyMove) steadyCount++;
+    else steadyCount = 1;
+    var waited = Date.now() - startedAt;
+    if (steadyCount >= CFG.steadyFrames || waited >= CFG.shootAfterMs) {
+      return { capture: true, mode: 'frame', quadPoints: null, completeness: 'partial',
+               still: steadyCount };
     }
-    legibleCount = 0;
-
-    /* 3. Nothing readable yet. Say only what the frame shows: too blurred to
-     * read with paper in it, or nothing that looks like a page at all. */
-    if (m.paper >= CFG.paperFrac) return { key: 'blur', still: 0 };
-    return { key: 'none', still: 0 };
+    if (steadyCount >= 2) return { key: 'hold', still: steadyCount };
+    return { still: steadyCount };
   }
 
   function guideSpeak(key, force) {
@@ -683,28 +654,16 @@
     } catch (e) { /* the camera still works without the hint */ }
   }
 
+  /* Build 21: two lines, and neither can be heard as "move the phone back".
+   * The long framing instruction ("about a hand's width above the page... keep
+   * the whole page inside the frame") is gone, and so are the camera's
+   * refusals: it takes the photo and lets the server decide what is in it. */
   var GUIDE_TEXT = {
-    frame: { english: "Hold the phone flat, about a hand's width above the page. Point the top of the phone away from you. Keep the whole page inside the frame." },
-    dark: { english: 'Too dark. Move somewhere brighter and take the photo again.' },
-    blur: { english: 'I cannot read any words in this picture yet. Hold the phone still above the page.' },
-    far: { english: 'Too far away. Bring the phone closer to the page and take the photo again.' },
-    /* Build 17: what the camera can actually see, and nothing it cannot. No
-     * line here asks the reader to move the phone back. */
-    none: { english: 'I cannot read any words in this picture yet. Point the phone at the page and hold it still.' },
-    multiple: { english: 'I can see more than one page. Show me one page at a time.' },
-    hold: { english: 'The page is in view. Hold still for a second.' },
-    auto_ready: { english: 'Automatic framing is on. Hold the phone over the page and it will take the photo by itself.' },
-    /* Spoken only when a photo was taken without all four corners, so nobody
-     * is left believing the whole page was read when it may not have been. */
-    partial: { english: 'Reading the words I can see. Some parts of the page may be missing.' },
-    stillnothing: { english: 'I still cannot find any words. You can take a photo anyway, or stop.' }
+    hold: { english: 'Hold still for a second.' },
+    auto_ready: { english: 'The camera takes the photo by itself. Hold the phone over the page.' },
+    partial: { english: 'I am reading the words I can see. Some parts of the page may be missing.' },
+    wait: { english: 'Still reading the page. One moment.' }
   };
-
-  /* Nothing readable for this long, and the camera is still open: say once that
-   * the two controls on the screen are the way forward. */
-  var NOTHING_MS = 12000;
-  var nothingSince = 0;
-  var nothingSaid = false;
 
   var manualShot = false;      // the reader pressed Take the photo now
 
@@ -758,23 +717,10 @@
           ' mean ' + (q && q.mean) + ' edgeVar ' + (q && q.edgeVar) + ' ink ' + (q && q.ink) +
           (d && d.still ? ' still ' + d.still : ''));
       }
-      /* A manual capture is the reader telling us to take the picture. It is
-       * never swallowed by a check: the photo goes to Sarvam and the returned
-       * text is the judge. The gate's opinion is only spoken afterwards. */
-      if (q && q.problem && manual) {
-        if (window.setStatus) window.setStatus('Taking the photo you asked for.');
-      }
-      /* A frame that was cropped from real corners is not second-guessed by a
-       * sharpness guess. */
-      if (q && q.problem && !manual && !cropped) {
-        autoTries++;
-        if (autoTries > MAX_AUTO_TRIES) {
-          await offerHelp(q.problem);
-          return;
-        }
-        await speakGuidance(q.problem);
-        busy = false;
-        return;                     // the camera is still open; it will try again
+      /* Build 21: nothing the camera measures can stop the photo. The numbers
+       * are still logged, and the server's answer is what the reader hears. */
+      if (q && q.problem && manual && window.setStatus) {
+        window.setStatus('Taking the photo you asked for.');
       }
       /* Only now, with the frame accepted, do we say a photo is being taken.
        * A frame that failed a check is never announced as a capture and never
@@ -782,8 +728,7 @@
       speakCue('shutter', true);
       var file = new File([payload], 'page.jpg', { type: 'image/jpeg' });
       var readStart = Date.now();
-      var waitTimer = setTimeout(function () { speakGuidance('wait'); },
-                                 completeness === 'partial' ? 15000 : 10000);
+      var waitTimer = setTimeout(function () { speakGuidance('wait'); }, 8000);
       var reading = window.fetchPage(file);
       /* The completeness line says what the reader is getting and that some of
        * the page may be missing, so it stands in for the plain reading cue. */
@@ -895,7 +840,6 @@
     if (window.setStatus) window.setStatus(CUE_TEXT.privacy);
     await playNotice();
     if (window.isFirstRun && window.isFirstRun()) await playFirstCue();
-    await speakGuidance('frame');   // how to hold it, before the camera opens
     return startCamera();
   }
 
@@ -904,7 +848,7 @@
     steadySince = 0;
     lastFrame = null;
     stableCount = 0;
-    legibleCount = 0;
+    steadyCount = 0;
     lastQuad = null;
     lastGuideKey = '';
     if (window.setStatus) window.setStatus('Starting the camera.');
@@ -992,7 +936,7 @@
         for (var i = 0, p = 0; i < luma.length; i++, p += 4) {
           luma[i] = 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2];
         }
-        lastFrame = null; lastQuad = null; lastArea = 0; stableCount = 0; legibleCount = 0;
+        lastFrame = null; lastQuad = null; lastArea = 0; stableCount = 0; steadyCount = 0;
         var m = analyze({ luma: luma, w: aw, h: ah });
         m.motion = 0;                        // a still photo does not move
         var ticks = stillTicks || 14, d = null;

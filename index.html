@@ -369,7 +369,9 @@ window.firstLineAsync = function () {
  * of that control rather than in a sound we cannot start. */
 function languageSentence(code) {
   const name = LANGS[code] || LANGS[currentLang()] || 'English';
-  return 'You are reading in ' + name + '. To change the language, double tap this button, which is the first button on the page. To start scanning, move to the button called Start scanning and double tap it.';
+  /* Build 21: one line. The old sentence ran to twelve lines on a phone and
+   * held the screen for ten seconds, which is a wall, not an instruction. */
+  return 'Reading language: ' + name + '. Double tap to change it.';
 }
 window.languageSentence = languageSentence;
 
@@ -381,10 +383,10 @@ function applyLanguageLabels(line) {
    * three times over. */
   langSelect.setAttribute('aria-label', line || languageSentence(code));
   startBtn.setAttribute('aria-label',
-    'Start scanning. Page photos are sent to Sarvam to read them aloud. The camera opens by itself, takes the photo when the page is still, and reads it out loud.');
+    'Start scanning. Opens the camera and reads the page aloud.');
   const hint = document.getElementById('startHint');
   if (hint) {
-    hint.textContent = 'Reading in ' + name + '. Change the language above, or press Start scanning to begin.';
+    hint.textContent = 'Reading in ' + name + '.';
   }
   const langLabel = document.getElementById('langLabel');
   if (langLabel) langLabel.textContent = 'Reading language: ' + name;
@@ -573,6 +575,9 @@ function presentPage(data, startAt) {
   index = Math.max(0, Math.min(startAt || 0, Math.max(0, chunks.length - 1)));
   cache = new Map();
   announced = false;
+  /* The first paragraph's voice is asked for before anything is said, so the
+   * sentence the reader hears is covering generation rather than following it. */
+  if (chunks.length) prefetch(0);
   if (data.seconds) {
     say('Page read in ' + data.seconds + ' seconds. Reading it aloud now.');
   }
@@ -763,6 +768,15 @@ async function play() {
     await audio.play();
   } catch (err) {
     if (window.diagLog) window.diagLog('play failed: ' + (err && err.name));
+    /* One silent retry, then carry on. A paragraph that fails to start must not
+     * park the reader on Continue reading. */
+    if (!(err && err.name === 'NotAllowedError') && !play.retried) {
+      play.retried = true;
+      if (window.diagLog) window.diagLog('retrying paragraph ' + (i + 1));
+      setTimeout(function () { play.retried = false; play(); }, 700);
+      return;
+    }
+    play.retried = false;
     if (err && err.name === 'NotAllowedError') {
       if (window.diagLog) window.diagLog('play refused: NotAllowedError');
       say('The phone is holding the voice back. Tap anywhere on the screen once and it will start.');
