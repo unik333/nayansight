@@ -60,7 +60,7 @@
           // credible boundary is still visible. Skew/off-centering is okay:
           // perspective correction works without a perfectly centered page.
           if(now-startedAt>=1500&&attempts<2&&(attempts===0||now-lastGuideAt>=ATTEMPT_MS)){
-            if(guide!=='hold'){attempts++;lastGuideAt=now;onGuide?.(guide||'edges_unclear');}
+            if(guide!=='hold'){attempts++;lastGuideAt=now;onGuide?.(guide||'lift');}
           }
           if(attempts===2&&now-lastGuideAt>=ATTEMPT_MS){
             if(boundaryTicks>=3&&steady>=3){capture(id,onFrame,onError);return;}
@@ -73,7 +73,7 @@
       }
       window.Guided.shootNow=()=>{
         if(boundaryTicks>=3&&steady>=3)capture(id,onFrame,onError);
-        else onGuide?.('edges_unclear');
+        else onGuide?.('lift');
       };
       loop();
     }catch(e){if(id!==generation)return;stop();onError('Camera unavailable. Allow camera access or use the phone camera.');}

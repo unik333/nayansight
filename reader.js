@@ -26,8 +26,8 @@
     select.disabled=['opening','camera','reading','playing','paused','recap'].includes(name);
     if(focusOn) focus(focusOn);
   }
-  const GUIDE_TEXT={move_left:'Move the phone slightly left.',move_right:'Move the phone slightly right.',move_top:'Move the phone slightly towards its top edge.',move_bottom:'Move the phone slightly towards its bottom edge.',tilt:'Hold the phone parallel to the page.',hold:'Page edges detected. Hold still.',edges_unclear:'Page edges are unclear. Hold the phone flat over the page.'};
-  const GUIDE_TE={move_left:'ఫోన్‌ను కొంచెం ఎడమ వైపుకు జరపండి.',move_right:'ఫోన్‌ను కొంచెం కుడి వైపుకు జరపండి.',move_top:'ఫోన్‌ను పై అంచు వైపుకు కొంచెం జరపండి.',move_bottom:'ఫోన్‌ను కింది అంచు వైపుకు కొంచెం జరపండి.',tilt:'ఫోన్‌ను పేజీకి సమాంతరంగా పట్టుకోండి.',hold:'పేజీ అంచులు కనిపిస్తున్నాయి. ఫోన్‌ను కదపకండి.',edges_unclear:'పేజీ అంచులు స్పష్టంగా కనిపించడం లేదు. ఫోన్‌ను పేజీ పైన సమాంతరంగా పట్టుకోండి.'};
+  const GUIDE_TEXT={move_left:'Move the phone slightly left.',move_right:'Move the phone slightly right.',move_top:'Move the phone slightly towards its top edge.',move_bottom:'Move the phone slightly towards its bottom edge.',tilt:'Hold the phone parallel to the page.',hold:'Page edges detected. Hold still.',edges_unclear:'Page edges are unclear. Hold the phone flat over the page.',lift:'Keep the phone parallel to the page. Slowly lift it a little until the page edges are in view.'};
+  const GUIDE_TE={move_left:'ఫోన్‌ను కొంచెం ఎడమ వైపుకు జరపండి.',move_right:'ఫోన్‌ను కొంచెం కుడి వైపుకు జరపండి.',move_top:'ఫోన్‌ను పై అంచు వైపుకు కొంచెం జరపండి.',move_bottom:'ఫోన్‌ను కింది అంచు వైపుకు కొంచెం జరపండి.',tilt:'ఫోన్‌ను పేజీకి సమాంతరంగా పట్టుకోండి.',hold:'పేజీ అంచులు కనిపిస్తున్నాయి. ఫోన్‌ను కదపకండి.',edges_unclear:'పేజీ అంచులు స్పష్టంగా కనిపించడం లేదు. ఫోన్‌ను పేజీ పైన సమాంతరంగా పట్టుకోండి.',lift:'ఫోన్‌ను పేజీకి సమాంతరంగా పట్టుకోండి. పేజీ అంచులు కనిపించే వరకు ఫోన్‌ను కొద్దిగా నెమ్మదిగా పైకి ఎత్తండి.'};
   function currentLang(){return select.value||'en-IN';}
   function initialLang(){
     try{const saved=localStorage.getItem(LANG_KEY);if(LANGS[saved])return saved;}catch(e){}

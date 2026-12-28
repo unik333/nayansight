@@ -27,7 +27,7 @@ from starlette.responses import FileResponse, JSONResponse, Response, StreamingR
 from starlette.routing import Route
 from starlette.concurrency import run_in_threadpool
 
-BUILD = "dot-24"
+BUILD = "dot-25"
 
 # The eleven languages Sarvam speech and translation both cover.
 TTS_LANGS = ["te-IN", "hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
@@ -74,6 +74,7 @@ CUE_TEXT.update({
     "closer": "ఫోన్‌ను పేజీకి కొంచెం దగ్గరగా తీసుకురండి.",
     "hold": "పేజీ అంచులు కనిపిస్తున్నాయి. ఫోన్‌ను కదపకండి.",
     "edges_unclear": "పేజీ అంచులు స్పష్టంగా కనిపించడం లేదు. ఫోన్‌ను పేజీ పైన సమాంతరంగా పట్టుకోండి.",
+    "lift": "ఫోన్‌ను పేజీకి సమాంతరంగా పట్టుకోండి. పేజీ అంచులు కనిపించే వరకు ఫోన్‌ను కొద్దిగా నెమ్మదిగా పైకి ఎత్తండి.",
 })
 CUE_CACHE = {}
 
@@ -103,6 +104,7 @@ CUE_EN.update({
     "closer": "Move the phone a little closer to the page.",
     "hold": "Page edges detected. Hold still.",
     "edges_unclear": "Page edges are unclear. Hold the phone flat over the page.",
+    "lift": "Keep the phone parallel to the page. Slowly lift it a little until the page edges are in view.",
 })
 CUE_TEXT_CACHE = {}
 
