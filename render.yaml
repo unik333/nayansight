@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: nayansight-dot23-preview
+    name: nayansight-dot24-preview
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt

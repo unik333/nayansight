@@ -1,9 +1,9 @@
 /* Optional, conservative document edge detector derived from build 21a.
- * This does not control whether a photo is taken. When the boundary is
- * uncertain or the library is not ready, the full frame is used. */
+ * Only an isolated, validated document crop may be uploaded. Unknown or
+ * ambiguous boundaries fail closed. */
 (function(){
   'use strict';
-  const CFG={workW:240,minArea:0.23,maxArea:0.90,maxRectErr:0.30,minSupport:0.65,borderPad:5};
+  const CFG={workW:240,minArea:0.20,maxArea:0.92,maxRectErr:0.39,minSupport:0.65,borderPad:5};
   let cvReady=false, cvLoading=false;
   const detCanvas=document.createElement('canvas'),detCtx=detCanvas.getContext('2d',{willReadFrequently:true});
   function loadDetector(){
@@ -45,10 +45,18 @@
     cv.Canny(blur, edges, 40, 120);
     var contours = new cv.MatVector(), hier = new cv.Mat();
     cv.findContours(edges, contours, hier, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
+    // A bright sheet may have a broken Canny outline. Add closed paper-mask
+    // contours as candidates; both sources still need the same measured edge support.
+    var mask=new cv.Mat(), maskContours=new cv.MatVector(), maskHier=new cv.Mat();
+    var kernel=cv.getStructuringElement(cv.MORPH_RECT,new cv.Size(5,5));
+    cv.threshold(blur,mask,0,255,cv.THRESH_BINARY+cv.THRESH_OTSU);
+    cv.morphologyEx(mask,mask,cv.MORPH_CLOSE,kernel);
+    cv.findContours(mask,maskContours,maskHier,cv.RETR_EXTERNAL,cv.CHAIN_APPROX_SIMPLE);
     var frame = w * h;
     var quads = [];
-    for (var i = 0; i < contours.size(); i++) {
-      var ct = contours.get(i);
+    for (var i = 0; i < contours.size()+maskContours.size(); i++) {
+      var fromMask=i>=contours.size();
+      var ct = fromMask?maskContours.get(i-contours.size()):contours.get(i);
       var area = cv.contourArea(ct);
       if (area >= CFG.minArea * frame && area <= CFG.maxArea * frame) {
         var peri = cv.arcLength(ct, true);
@@ -100,7 +108,7 @@
       ct.delete();
     }
     var edgeDensity = cv.countNonZero(edges) / frame;
-    src.delete(); gray.delete(); blur.delete(); edges.delete(); contours.delete(); hier.delete();
+    src.delete(); gray.delete(); blur.delete(); edges.delete(); contours.delete(); hier.delete(); mask.delete(); maskContours.delete();maskHier.delete();kernel.delete();
     /* One page gives two contours, the outer and inner edge of the same
      * boundary. Counting both said "more than one page" for a single page, so
      * quads that share a centre and a size are folded into one before anything
@@ -204,7 +212,7 @@
     if(!last||!cvReady)return null;
     try{
       // Re-detect the exact captured canvas, not an earlier preview. The
-      // previous stable corners must match; otherwise read the full frame.
+      // previous stable corners must match; otherwise refuse the upload.
       const w=last.w,h=last.h;detCanvas.width=w;detCanvas.height=h;
       detCtx.drawImage(shot,0,0,w,h);
       const r=detectFromCanvas(detCanvas,w,h);
@@ -212,11 +220,23 @@
       if(qs.length!==1)return null;
       const current={points:orderQuad(qs[0].quad),w,h,area:qs[0].areaFrac};
       if(!same(current,last))return null;
-      // Small outward margin protects edge text from a tight contour.
+      // Inset rather than expand: interpolation must not pull in nearby documents.
       const center=centroid(current.points);
-      const padded=current.points.map(pt=>[Math.max(0,Math.min(w-1,center[0]+(pt[0]-center[0])*1.03)),Math.max(0,Math.min(h-1,center[1]+(pt[1]-center[1])*1.03))]);
+      const padded=current.points.map(pt=>[Math.max(0,Math.min(w-1,center[0]+(pt[0]-center[0])*0.98)),Math.max(0,Math.min(h-1,center[1]+(pt[1]-center[1])*0.98))]);
       return cropToQuad(shot,padded,w,h)?.canvas||null;
     }catch(e){return null;}
   }
-  window.DocumentEdges={load:loadDetector,find,same,straighten,guidance,ready:()=>cvReady};
+  function isolateStill(shot){
+    if(!cvReady||!shot||!shot.width||!shot.height)return null;
+    const w=CFG.workW,h=Math.max(1,Math.round(shot.height*w/shot.width));
+    detCanvas.width=w;detCanvas.height=h;detCtx.drawImage(shot,0,0,w,h);
+    try{
+      const r=detectFromCanvas(detCanvas,w,h),qs=r.quads.filter(q=>!q.onBorder);
+      if(qs.length!==1)return null;
+      const points=orderQuad(qs[0].quad);
+      if(new Set(points.map(p=>p.join(','))).size!==4)return null;
+      return straighten(shot,{points,w,h,area:qs[0].areaFrac});
+    }catch(e){return null;}
+  }
+  window.DocumentEdges={load:loadDetector,find,same,straighten,isolateStill,guidance,ready:()=>cvReady};
 })();

@@ -27,7 +27,7 @@ from starlette.responses import FileResponse, JSONResponse, Response, StreamingR
 from starlette.routing import Route
 from starlette.concurrency import run_in_threadpool
 
-BUILD = "dot-23"
+BUILD = "dot-24"
 
 # The eleven languages Sarvam speech and translation both cover.
 TTS_LANGS = ["te-IN", "hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
@@ -50,7 +50,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # voice as the reading itself: the clips are generated on first request with the
 # deployment's own speech model and voice, then kept in memory.
 CUE_TEXT = {
-    "privacy": "పేజీ ఫోటో సర్వమ్‌కు పంపబడుతుంది. ఫోన్‌ను పేజీ పైన పట్టుకోండి.",
+    "privacy": "గుర్తించిన పేజీ భాగాన్ని మాత్రమే సర్వమ్‌కు పంపుతాము. ఫోన్‌ను ఒక పేజీ పైన పట్టుకోండి.",
     "start": "ప్రారంభించడానికి స్క్రీన్ మీద ఎక్కడైనా ఒకసారి నొక్కండి. కెమెరా తనంతట తానే తెరుచుకుంటుంది. పేజీని కెమెరా ముందు పట్టుకోండి.",
     "open": "కెమెరా ఆన్ అయింది. పేజీని కెమెరా ముందు పట్టుకోండి.",
     "shutter": "ఫోటో తీస్తున్నాను.",
@@ -65,6 +65,7 @@ CUE_TEXT = {
     "camera_error": "కెమెరా తెరుచుకోలేదు. మళ్లీ ప్రయత్నించండి.",
 }
 CUE_TEXT.update({
+    "no_page": "ఒక పేజీ అంచులను గుర్తించలేకపోయాను. ఫోటో పంపలేదు. మళ్లీ ప్రయత్నించండి.",
     "move_left": "ఫోన్‌ను కొంచెం ఎడమ వైపుకు జరపండి.",
     "move_right": "ఫోన్‌ను కొంచెం కుడి వైపుకు జరపండి.",
     "move_top": "ఫోన్‌ను పై అంచు వైపుకు కొంచెం జరపండి.",
@@ -78,7 +79,7 @@ CUE_CACHE = {}
 
 # The same cues in English, so the screen can show what the voice is saying.
 CUE_EN = {
-    "privacy": "Photos go to Sarvam. Hold your phone over the page.",
+    "privacy": "Only the detected page crop goes to Sarvam. Hold your phone over one page.",
     "start": "Tap once anywhere on the screen to start. The camera opens by itself. Hold the page in front of the camera.",
     "open": "Camera on. Point it at the page.",
     "shutter": "Taking the photo.",
@@ -93,6 +94,7 @@ CUE_EN = {
     "camera_error": "The camera did not open. Choose Start scanning to try again.",
 }
 CUE_EN.update({
+    "no_page": "I could not isolate one page. No photo was sent. Try again.",
     "move_left": "Move the phone slightly left.",
     "move_right": "Move the phone slightly right.",
     "move_top": "Move the phone slightly towards its top edge.",
@@ -683,6 +685,15 @@ def lang_cue(request):
 async def read_page(request):
     """Photo in, page text out, already split into speakable chunks."""
     form = await request.form()
+    # The browser must isolate the page before sending any bytes to OCR.
+    # Reject legacy clients and uncropped requests rather than server-side
+    # full-frame fallback. This flag is a client contract, not proof against
+    # a malicious custom client.
+    if form.get("capture_mode") != "perspective":
+        upload = form.get("file")
+        if upload is not None and hasattr(upload, "close"):
+            await upload.close()
+        raise Fail(422, "Only an isolated page crop may be read.")
     upload = form.get("file")
     if upload is None or not hasattr(upload, "read"):
         raise Fail(400, "No photo arrived.")
@@ -705,7 +716,7 @@ async def read_page(request):
             im.verify()
     except Exception:
         raise Fail(400, "The uploaded file is not a valid image.")
-    return await run_in_threadpool(_read_the_page, image, target, started, form.get("capture_mode") == "perspective")
+    return await run_in_threadpool(_read_the_page, image, target, started, True)
 
 
 # A photo of a duvet, a wall or a table comes back from the document parser as a
@@ -750,7 +761,9 @@ def looks_like_a_description(text):
 def _read_the_page(image, target, started, straightened=False):
     # Crop to the page first: Parse reads the whole frame, and anything else in
     # shot would otherwise come back as text to be read aloud.
-    page = image if straightened else crop_to_page(image)
+    if not straightened:
+        raise Fail(422, "Only an isolated page crop may be read.")
+    page = image
     job_id = start_parse(page, "page.jpg", "image/jpeg")
     status = wait_for_parse(job_id)
     if status not in ("completed", "partially_completed"):

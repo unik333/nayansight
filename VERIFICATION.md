@@ -1,14 +1,13 @@
-# NayanSight dot-23 candidate
+# NayanSight dot-24 candidate: privacy-first bounding-box capture
 
-Based on dot-22; separate preview, no production deployment. Addresses Android feedback from 28 Dec: merged title/body and a trailing parser no-text message despite successful extraction, plus insufficient directional guidance.
+Based on dot-23. Keeps the heading and OCR/translation/speech fixes. Responds to the real-phone report that full-frame capture included an unrelated bank book. No actual credentials used in tests.
 
-## Changes
-- Preserve distinct Markdown headings and explicitly separated paragraphs before translation and speech. Recognize a short quoted opening chapter title when followed by a body line. Translate blocks separately rather than merging, and use independent speech chunks with a 400 ms pause between them.
-- Strip a narrow allowlist of standalone trailing parser status messages before OCR content is translated, and the observed Telugu variant after translation. A page containing only such status text is rejected. Not a general guarantee against every possible OCR hallucination.
-- On a stably detected page quadrilateral, give measured left/right/vertical movement or parallel-phone guidance, with localized spoken cues and accessible status. A centered stable page gets a green outline and perspective correction on the actual captured frame. No repeated distance guesses. When corners cannot be determined, clearly report uncertainty and retain the book-page/full-frame fallback with OCR validation. This is not an Adobe Scan parity claim; page edge detection and native voice still need actual Android verification.
-- Camera, OCR, speech cancellation and separate preview service from dot-22 retained. No production changes or secret values included.
+## Rules
+- A stable on-device page boundary is required. If centered, capture automatically. Otherwise give two positioning attempts; if the same credible outline is still visible and steady, perspective-correct and crop even when off-center or tilted. Re-detect in the exact captured frame before encoding. Use a small inward margin rather than an expanded crop. No raw-frame fallback.
+- If unable to isolate a document, no photo is uploaded; provide accessible Retry/Cancel and optional locally checked native phone-camera capture. Invalid or ambiguous native-camera imports are also blocked.
+- The server rejects uncropped/legacy capture-mode requests before calling Sarvam. The client contract is not cryptographic proof of the crop or a claim to identify the user's intended page. If a different document lies inside the detected outline, it could still be included; keep unrelated materials separate. No claim of complete document isolation or Adobe Scan parity.
+- Improved candidate detection with bright-paper mask contours plus existing edge support checks. A book with hidden/indistinct corners can still fail safely.
+- 18/18 offline server tests passed, including rejecting legacy full-frame requests before OCR. Synthetic browser tests check outgoing JPEG pixels for an unrelated red marker outside the page, plus two-attempt capture and blocked uncertain frames.
+- Real Android TalkBack, real Sarvam calls and document isolation on a variety of paper/backgrounds still need validation. Use harmless synthetic documents only. No production or prior preview changes made.
 
-## Verification
-- 17/17 mocked server tests passed, including title separated from following text before translation, chapter number/quoted heading, trailing parser notes, no-text failure, mixed-language content, translation limits and existing privacy endpoints.
-- 9/9 Android-sized Chromium tests passed using synthetic camera and mocked OCR/audio: normal, rejected then retry, cancel pending, speech failure, camera permission, stop/resume, language change, centered perspective capture, and an off-center page moved into the center after a measured left correction.
-- Real Sarvam and Android TalkBack are not verified for this revision. Use the same book page, then a loose page on contrasting background. Confirm the chapter title is separately spoken, no bogus final warning, guidance is appropriate when off-center, and the correct document is read. Do not promote until verified.
+14/14 Android-sized browser tests passed, including both positioning attempts then crop capture, no edges and two ambiguous pages (zero uploads), and native-camera local crop or rejection. Every successful outgoing synthetic JPEG excluded the red unrelated-document marker outside the page. Local-only detector check on the previously supplied real book photo returned no credible outline; it is deliberately blocked, not misrepresented as a successful scan. No real photo was sent to Sarvam in this test.

@@ -12,7 +12,7 @@ class TestServer(unittest.TestCase):
         self.client=TestClient(app.app)
     def parse(self, raw, status='completed', target='en-IN'):
         with patch.object(app,'start_parse',return_value='job'),patch.object(app,'wait_for_parse',return_value=status),patch.object(app,'download_text',return_value=raw):
-            return self.client.post('/api/read',files={'file':('page.jpg',photo(),'image/jpeg')},data={'lang':target})
+            return self.client.post('/api/read',files={'file':('page.jpg',photo(),'image/jpeg')},data={'lang':target,'capture_mode':'perspective'})
     def test_read_preserves_short_content(self):
         r=self.parse('Page 1\n\n42\n\nPay Rs. 25')
         self.assertEqual(r.status_code,200);self.assertIn('42',r.json()['text'])
@@ -70,14 +70,20 @@ class TestServer(unittest.TestCase):
         self.assertEqual(self.client.get('/api/frame/12345678').status_code,404)
         self.assertEqual(self.client.post('/api/trace').status_code,404)
     def test_build_and_scripts(self):
-        self.assertEqual(self.client.get('/healthz').json()['build'],'dot-23')
+        self.assertEqual(self.client.get('/healthz').json()['build'],'dot-24')
         self.assertEqual(self.client.get('/reader.js').status_code,200)
         self.assertEqual(self.client.get('/guided.js').status_code,200)
     def test_perspective_skips_second_crop(self):
         with patch.object(app,'start_parse',return_value='job'),patch.object(app,'wait_for_parse',return_value='completed'),patch.object(app,'download_text',return_value='Test text'),patch.object(app,'crop_to_page') as crop:
             r=self.client.post('/api/read',files={'file':('page.jpg',photo(),'image/jpeg')},data={'lang':'en-IN','capture_mode':'perspective'})
             self.assertEqual(r.status_code,200);crop.assert_not_called()
+    def test_uncropped_or_legacy_never_forwarded(self):
+        with patch.object(app,'start_parse') as parse:
+            for mode in ('','frame','unknown'):
+                r=self.client.post('/api/read',files={'file':('page.jpg',photo(),'image/jpeg')},data={'capture_mode':mode})
+                self.assertEqual(r.status_code,422)
+            parse.assert_not_called()
     def test_invalid_photo(self):
-        r=self.client.post('/api/read',files={'file':('page.jpg',b'not an image','image/jpeg')})
+        r=self.client.post('/api/read',files={'file':('page.jpg',b'not an image','image/jpeg')},data={'capture_mode':'perspective'})
         self.assertEqual(r.status_code,400)
 if __name__=='__main__':unittest.main()

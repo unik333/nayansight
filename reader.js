@@ -122,7 +122,7 @@
     if(!valid(id))return;
     const errorId=invalidate();show('error',['start','fallback'],'start');
     say(message+' Choose Start scanning to try again, or Use the phone camera instead.');
-    cue(message.startsWith('Camera')?'camera_error':'failed_read',errorId);
+    cue(message.includes('No photo was sent')?'no_page':message.startsWith('Camera')?'camera_error':'failed_read',errorId);
   }
   async function start(){
     // Only the explicit Start/Read another page controls can enter this state.
@@ -130,12 +130,12 @@
     unlock();
     const id=invalidate();readingLang=currentLang();chunks=[];position=0;out.textContent='';
     show('opening',['stopTrying'],'stopTrying');
-    say('Page photos are sent to Sarvam. Hold your phone over the page. The photo is automatic.');
+    say('Only the detected page crop is sent to Sarvam. Hold your phone over one page. The photo is automatic.');
     await cue('privacy',id);
     if(!valid(id))return;
     say('Starting the camera.');
     window.Guided.start(
-      ()=>{if(!valid(id))return;show('camera',['shutter','stopTrying'],'shutter');say('Point the phone at the page. Hold still. The photo is automatic.');},
+      ()=>{if(!valid(id))return;show('camera',['shutter','stopTrying'],'shutter');say('Point the phone at one page on a contrasting surface. Hold still. The photo is automatic.');},
       (file,mode)=>{if(valid(id))read(file,id,mode);},
       msg=>failure(id,msg),
       key=>{
@@ -153,10 +153,11 @@
     if(code===504)return 'The reading service took too long.';
     return 'The page could not be read. The image or network may be unclear.';
   }
-  async function read(file,id,mode="frame"){
+  async function read(file,id,mode){
     if(!valid(id))return;
+    if(mode!=='perspective'){failure(id,'I could not isolate one page. No photo was sent.');return;}
     silence();window.Guided.stop();show('reading',['stopTrying'],'stopTrying');
-    say('Photo taken. Reading the visible text. Please wait.');
+    say('Page cropped. Reading the visible text. Please wait.');
     log('upload started; capture mode '+mode);
     let waiting=setTimeout(()=>{if(valid(id)&&state==='reading')say('Still reading the page. Please wait.');},8000);
     // Speak progress in the reader's chosen language while the server runs.
@@ -264,7 +265,28 @@
     show('playing',['stop','again','recap'],'stop');playFrom(id);
   };
   controls.fallback.onclick=()=>{unlock();$('camera').click();};
-  $('camera').onchange=()=>{const file=$('camera').files?.[0];$('camera').value='';if(!file)return;unlock();const id=invalidate();readingLang=currentLang();read(file,id);};
+  $('camera').onchange=async()=>{
+    const file=$('camera').files?.[0];$('camera').value='';if(!file)return;
+    unlock();const id=invalidate();readingLang=currentLang();chunks=[];position=0;out.textContent='';
+    show('opening',['stopTrying'],'stopTrying');say('Checking the page boundary on your phone.');
+    try{
+      window.DocumentEdges.load();
+      const deadline=performance.now()+7000;
+      while(valid(id)&&!window.DocumentEdges.ready()&&performance.now()<deadline)await timeout(150);
+      if(!valid(id))return;
+      if(!window.DocumentEdges.ready())throw Error('Detector unavailable');
+      const image=await createImageBitmap(file);
+      if(!valid(id)){image.close();return;}
+      const shot=document.createElement('canvas'),scale=Math.min(1,1800/Math.max(image.width,image.height));
+      shot.width=Math.round(image.width*scale);shot.height=Math.round(image.height*scale);shot.getContext('2d').drawImage(image,0,0,shot.width,shot.height);image.close();
+      const crop=window.DocumentEdges.isolateStill(shot);
+      if(!crop)throw Error('No isolated page');
+      const blob=await new Promise(resolve=>crop.toBlob(resolve,'image/jpeg',.94));
+      if(!valid(id))return;
+      if(!blob)throw Error('Empty crop');
+      read(new File([blob],'page.jpg',{type:'image/jpeg'}),id,'perspective');
+    }catch(e){if(valid(id))failure(id,'I could not isolate one page. No photo was sent.');}
+  };
   window.addEventListener('pagehide',()=>{invalidate();});
   fetch('/healthz').then(r=>r.json()).then(d=>{$('build').textContent='build '+d.build;}).catch(()=>{});
   idle('Reading in '+LANGS[currentLang()]+'. Choose Start scanning.');
