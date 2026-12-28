@@ -26,7 +26,7 @@ from starlette.applications import Starlette
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-BUILD = "20b"
+BUILD = "20c"
 
 # The eleven languages Sarvam speech and translation both cover.
 TTS_LANGS = ["te-IN", "hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
@@ -53,7 +53,7 @@ CUE_TEXT = {
     "start": "ప్రారంభించడానికి స్క్రీన్ మీద ఎక్కడైనా ఒకసారి నొక్కండి. కెమెరా తనంతట తానే తెరుచుకుంటుంది. పేజీని కెమెరా ముందు పట్టుకోండి.",
     "open": "కెమెరా ఆన్ అయింది. పేజీని కెమెరా ముందు పట్టుకోండి.",
     "shutter": "బాగుంది. ఫోటో తీస్తున్నాను.",
-    "retry": "ఈ ఫోటోలో పాఠ్యం సరిగా రాలేదు. ఫోన్‌ను కొంచెం దూరంగా పట్టుకోండి. మళ్ళీ ప్రయత్నిస్తాను.",
+    "retry": "ఈ ఫోటోలో పాఠ్యం సరిగా రాలేదు. ఫోన్‌ను పేజీ మీద స్థిరంగా పట్టుకోండి. మళ్ళీ ప్రయత్నిస్తాను.",
     "reading": "పేజీ చదువుతున్నాను. కొంచెం సేపు ఆగండి.",
     "giveup": "మూడు సార్లు ప్రయత్నించాను. ఫోన్ కెమెరా యాప్ వాడండి.",
     "welcome_back": "గత సారి మీరు ఆపిన చోటు నుంచి చదవాలంటే కంటిన్యూ ఫ్రమ్ లాస్ట్ టైమ్ బటన్ నొక్కండి. కొత్త పేజీ కోసం రీడ్ ఎ పేజ్ బటన్ నొక్కండి.",
@@ -68,7 +68,7 @@ CUE_EN = {
     "start": "Tap once anywhere on the screen to start. The camera opens by itself. Hold the page in front of the camera.",
     "open": "Camera on. Point it at the page.",
     "shutter": "That is good. Taking the photo.",
-    "retry": "That photo had almost no text. Hold the phone a little further away. Trying again.",
+    "retry": "That photo had almost no text. Hold the phone still over the page and I will try again.",
     "reading": "Reading the page. Please wait.",
     "giveup": "Three tries. Use the phone camera app instead.",
     "welcome_back": "Press Continue from last time to carry on, or Read a page for a new page.",
