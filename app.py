@@ -27,7 +27,7 @@ from starlette.responses import FileResponse, JSONResponse, Response, StreamingR
 from starlette.routing import Route
 from starlette.concurrency import run_in_threadpool
 
-BUILD = "dot-30"
+BUILD = "dot-31-capture"
 
 # The eleven languages Sarvam speech and translation both cover.
 TTS_LANGS = ["te-IN", "hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
@@ -65,7 +65,7 @@ CUE_TEXT = {
     "camera_error": "కెమెరా తెరుచుకోలేదు. మళ్లీ ప్రయత్నించండి.",
 }
 CUE_TEXT.update({
-    "no_page": "పేజీ మొత్తం కనిపించలేదు. ఫోటో పంపలేదు. పేజీ చుట్టూ టేబుల్ కనిపించేలా ఫోన్‌ను కొంచెం దూరంగా పట్టుకోండి. తర్వాత మళ్లీ ప్రయత్నించండి.",
+    "no_page": "చదవగలిగే పేజీని గుర్తించలేకపోయాను. ఫోటో పంపలేదు. మళ్లీ ప్రయత్నించండి.",
     "move_left": "ఫోన్‌ను కొంచెం ఎడమ వైపుకు జరపండి.",
     "move_right": "ఫోన్‌ను కొంచెం కుడి వైపుకు జరపండి.",
     "move_top": "ఫోన్‌ను పై అంచు వైపుకు కొంచెం జరపండి.",
@@ -78,11 +78,11 @@ CUE_TEXT.update({
     "one_page": "ఒకే ఒక పేజీ మాత్రమే కనిపించేలా ఫోన్‌ను పట్టుకోండి.",
     "page_edges": "పేజీ అంచులు చిత్రంలో కనిపించేలా ఫోన్‌ను తిప్పండి.",
     "farther": "పేజీ మొత్తం చిత్రంలో కనిపించేలా ఫోన్‌ను కొంచెం దూరంగా పట్టుకోండి.",
-    "farther_2": "పేజీ చుట్టూ టేబుల్ కనిపించే వరకు ఫోన్‌ను మరింత దూరంగా తీసుకెళ్లండి.",
+    "farther_2": "పేజీలో మరింత భాగం కనిపించేలా ఫోన్‌ను కొద్దిగా దూరంగా తీసుకెళ్లండి.",
     "closer_2": "పేజీ చిత్రంలో ఎక్కువ భాగం నిండే వరకు ఫోన్‌ను దగ్గరగా తీసుకురండి.",
-    "page_edges_2": "పేజీ నాలుగు అంచులు చిత్రంలో కనిపించేలా ఫోన్‌ను తిప్పండి.",
+    "page_edges_2": "ఫోన్‌ను పేజీకి సమాంతరంగా పట్టుకుని పేజీలో మరింత భాగం కనిపించేలా చేయండి.",
     "tilt_2": "పేజీ పై అంచు చిత్రానికి సమాంతరంగా ఉండేలా ఫోన్‌ను నేరుగా పట్టుకోండి.",
-    "plain": "పేజీని సాదా ఉపరితలంపై పెట్టండి. పేజీ చిత్రం నిండా కనిపించేలా పట్టుకోండి. సమాంతరంగా, కదలకుండా పట్టుకోండి.",
+    "plain": "ఫోన్‌ను ఒకే ఒక ముద్రించిన పేజీ వైపు చూపించండి. ఫోన్‌ను కదపకుండా పట్టుకోండి.",
 })
 CUE_TEXT.update({"text_hold": "ఒక వచన భాగం కనిపిస్తోంది. ఫోన్‌ను కదపకండి. పేజీలో కొన్ని భాగాలు కనిపించకపోవచ్చు.", "text_hold_2": "ఫోన్‌ను కదపకుండా పట్టుకోండి. కనిపిస్తున్న వచన భాగం మాత్రమే పంపబడుతుంది."})
 CUE_CACHE = {}
@@ -104,7 +104,7 @@ CUE_EN = {
     "camera_error": "The camera did not open. Choose Start scanning to try again.",
 }
 CUE_EN.update({
-    "no_page": "I could not see the whole page. No photo was sent. Hold the phone further from the page so the table shows around it, then try again.",
+    "no_page": "I could not isolate a readable page safely. No photo was sent. Try again.",
     "move_left": "Move the phone slightly left.",
     "move_right": "Move the phone slightly right.",
     "move_top": "Move the phone slightly towards its top edge.",
@@ -117,13 +117,15 @@ CUE_EN.update({
     "one_page": "Point the phone at one page only.",
     "page_edges": "Turn the phone so the page edges are inside the picture.",
     "farther": "Hold the phone a little further from the page so the whole page fits in the picture.",
-    "farther_2": "Move the phone further away, until you can see the table around the page.",
+    "farther_2": "Move the phone a little farther away so more of the page fits.",
     "closer_2": "Move the phone closer, until the page fills most of the picture.",
-    "page_edges_2": "Turn the phone until all four page edges are inside the picture.",
+    "page_edges_2": "Keep the phone parallel to the page and show more of the page.",
     "tilt_2": "Straighten the phone so the top edge of the page runs level with the picture.",
-    "plain": "Hold the page on a plain surface. Fill the picture with the page. Keep it flat and still.",
+    "plain": "Point the phone towards one printed page. Hold it steady.",
 })
 CUE_EN.update({"text_hold": "One text column detected. Hold still; some of the page may be missing.", "text_hold_2": "Keep the phone steady. Only the visible text column will be cropped."})
+CUE_TEXT.update({"move_left_2": "ఫోన్‌ను ఇంకొంచెం ఎడమ వైపుకు జరపండి.", "move_right_2": "ఫోన్‌ను ఇంకొంచెం కుడి వైపుకు జరపండి.", "move_top_2": "ఫోన్‌ను పై అంచు వైపుకు ఇంకొంచెం జరపండి.", "move_bottom_2": "ఫోన్‌ను కింది అంచు వైపుకు ఇంకొంచెం జరపండి.", "one_page_2": "కనిపిస్తున్న పేజీలలో ఒకే పేజీ వైపు ఫోన్‌ను చూపించండి.", "plain_2": "ముద్రించిన పదాల వైపు ఫోన్‌ను చూపించి కదపకుండా పట్టుకోండి.", "edges_unclear_2": "ఫోన్‌ను పేజీకి సమాంతరంగా పట్టుకుని నెమ్మదిగా కదపండి."})
+CUE_EN.update({"move_left_2": "Move a little more to the left.", "move_right_2": "Move a little more to the right.", "move_top_2": "Move a little more towards the top of the phone.", "move_bottom_2": "Move a little more towards the bottom of the phone.", "one_page_2": "Aim at just one of the visible pages.", "plain_2": "Point towards the printed words and hold the phone steady.", "edges_unclear_2": "Hold the phone parallel to the paper and move slowly."})
 CUE_TEXT_CACHE = {}
 
 # The first thing a new reader needs to know is which language the app will
@@ -1050,4 +1052,5 @@ if __name__ == "__main__":
         while True:
             time.sleep(3600)
     uvicorn.run(app, host="0.0.0.0", port=port)
+
 

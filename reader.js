@@ -21,6 +21,7 @@
     const box=$('diag'); box.hidden=false; $('diagCopy').hidden=false;
     box.textContent=(box.textContent+'\n'+new Date().toISOString().slice(11,23)+' '+s).trim().split('\n').slice(-50).join('\n');
   }
+  window.diagLog=log; // Local diagnostics contain geometry/timing only, never camera pixels.
   $('diagCopy').onclick=()=>navigator.clipboard?.writeText($('diag').textContent).catch(()=>{});
   function appVoice(){return speechMode==='app';}
   function setLive(){
@@ -49,12 +50,14 @@
     setLive();
     if(focusOn) focus(focusOn);
   }
-  const GUIDE_TEXT={move_left:'Move the phone slightly left.',move_right:'Move the phone slightly right.',move_top:'Move the phone slightly towards its top edge.',move_bottom:'Move the phone slightly towards its bottom edge.',tilt:'Hold the phone parallel to the page.',hold:'Page edges detected. Hold still.',edges_unclear:'Page edges are unclear. Hold the phone flat over the page.',lift:'Keep the phone parallel to the page. Slowly lift it a little until the page edges are in view.',closer:'Move the phone a little closer to the page.',one_page:'Point the phone at one page only.',page_edges:'Turn the phone so the page edges are inside the picture.',farther:'Hold the phone a little further from the page so the whole page fits in the picture.',farther_2:'Move the phone further away, until you can see the table around the page.',closer_2:'Move the phone closer, until the page fills most of the picture.',page_edges_2:'Turn the phone until all four page edges are inside the picture.',tilt_2:'Straighten the phone so the top edge of the page runs level with the picture.',plain:'Hold the page on a plain surface. Fill the picture with the page. Keep it flat and still.'};
+  const GUIDE_TEXT={move_left:'Move the phone slightly left.',move_right:'Move the phone slightly right.',move_top:'Move the phone slightly towards its top edge.',move_bottom:'Move the phone slightly towards its bottom edge.',tilt:'Hold the phone parallel to the page.',hold:'Page edges detected. Hold still.',edges_unclear:'Page edges are unclear. Hold the phone flat over the page.',lift:'Keep the phone parallel to the page. Slowly lift it a little until the page edges are in view.',closer:'Move the phone a little closer to the page.',one_page:'Point the phone at one page only.',page_edges:'Turn the phone so the page edges are inside the picture.',farther:'Hold the phone a little further from the page so the whole page fits in the picture.',farther_2:'Move the phone a little farther away so more of the page fits.',closer_2:'Move the phone closer, until the page fills most of the picture.',page_edges_2:'Keep the phone parallel to the page and show more of the page.',tilt_2:'Straighten the phone so the top edge of the page runs level with the picture.',plain:'Point the phone towards one printed page. Hold it steady.'};
   GUIDE_TEXT.text_hold='One text column detected. Hold still; some of the page may be missing.';
   GUIDE_TEXT.text_hold_2='Keep the phone steady. Only the visible text column will be cropped.';
-  const GUIDE_TE={move_left:'ఫోన్‌ను కొంచెం ఎడమ వైపుకు జరపండి.',move_right:'ఫోన్‌ను కొంచెం కుడి వైపుకు జరపండి.',move_top:'ఫోన్‌ను పై అంచు వైపుకు కొంచెం జరపండి.',move_bottom:'ఫోన్‌ను కింది అంచు వైపుకు కొంచెం జరపండి.',tilt:'ఫోన్‌ను పేజీకి సమాంతరంగా పట్టుకోండి.',hold:'పేజీ అంచులు కనిపిస్తున్నాయి. ఫోన్‌ను కదపకండి.',edges_unclear:'పేజీ అంచులు స్పష్టంగా కనిపించడం లేదు. ఫోన్‌ను పేజీ పైన సమాంతరంగా పట్టుకోండి.',lift:'ఫోన్‌ను పేజీకి సమాంతరంగా పట్టుకోండి. పేజీ అంచులు కనిపించే వరకు ఫోన్‌ను కొద్దిగా నెమ్మదిగా పైకి ఎత్తండి.',closer:'ఫోన్‌ను పేజీకి కొంచెం దగ్గరగా తీసుకురండి.',one_page:'ఒకే ఒక పేజీ మాత్రమే కనిపించేలా ఫోన్‌ను పట్టుకోండి.',page_edges:'పేజీ అంచులు చిత్రంలో కనిపించేలా ఫోన్‌ను తిప్పండి.',farther:'పేజీ మొత్తం చిత్రంలో కనిపించేలా ఫోన్‌ను కొంచెం దూరంగా పట్టుకోండి.',farther_2:'పేజీ చుట్టూ టేబుల్ కనిపించే వరకు ఫోన్‌ను మరింత దూరంగా తీసుకెళ్లండి.',closer_2:'పేజీ చిత్రంలో ఎక్కువ భాగం నిండే వరకు ఫోన్‌ను దగ్గరగా తీసుకురండి.',page_edges_2:'పేజీ నాలుగు అంచులు చిత్రంలో కనిపించేలా ఫోన్‌ను తిప్పండి.',tilt_2:'పేజీ పై అంచు చిత్రానికి సమాంతరంగా ఉండేలా ఫోన్‌ను నేరుగా పట్టుకోండి.',plain:'పేజీని సాదా ఉపరితలంపై పెట్టండి. పేజీ చిత్రం నిండా కనిపించేలా పట్టుకోండి. సమాంతరంగా, కదలకుండా పట్టుకోండి.'};
+  const GUIDE_TE={move_left:'ఫోన్‌ను కొంచెం ఎడమ వైపుకు జరపండి.',move_right:'ఫోన్‌ను కొంచెం కుడి వైపుకు జరపండి.',move_top:'ఫోన్‌ను పై అంచు వైపుకు కొంచెం జరపండి.',move_bottom:'ఫోన్‌ను కింది అంచు వైపుకు కొంచెం జరపండి.',tilt:'ఫోన్‌ను పేజీకి సమాంతరంగా పట్టుకోండి.',hold:'పేజీ అంచులు కనిపిస్తున్నాయి. ఫోన్‌ను కదపకండి.',edges_unclear:'పేజీ అంచులు స్పష్టంగా కనిపించడం లేదు. ఫోన్‌ను పేజీ పైన సమాంతరంగా పట్టుకోండి.',lift:'ఫోన్‌ను పేజీకి సమాంతరంగా పట్టుకోండి. పేజీ అంచులు కనిపించే వరకు ఫోన్‌ను కొద్దిగా నెమ్మదిగా పైకి ఎత్తండి.',closer:'ఫోన్‌ను పేజీకి కొంచెం దగ్గరగా తీసుకురండి.',one_page:'ఒకే ఒక పేజీ మాత్రమే కనిపించేలా ఫోన్‌ను పట్టుకోండి.',page_edges:'పేజీ అంచులు చిత్రంలో కనిపించేలా ఫోన్‌ను తిప్పండి.',farther:'పేజీ మొత్తం చిత్రంలో కనిపించేలా ఫోన్‌ను కొంచెం దూరంగా పట్టుకోండి.',farther_2:'పేజీలో మరింత భాగం కనిపించేలా ఫోన్‌ను కొద్దిగా దూరంగా తీసుకెళ్లండి.',closer_2:'పేజీ చిత్రంలో ఎక్కువ భాగం నిండే వరకు ఫోన్‌ను దగ్గరగా తీసుకురండి.',page_edges_2:'ఫోన్‌ను పేజీకి సమాంతరంగా పట్టుకుని పేజీలో మరింత భాగం కనిపించేలా చేయండి.',tilt_2:'పేజీ పై అంచు చిత్రానికి సమాంతరంగా ఉండేలా ఫోన్‌ను నేరుగా పట్టుకోండి.',plain:'ఫోన్‌ను ఒకే ఒక ముద్రించిన పేజీ వైపు చూపించండి. ఫోన్‌ను కదపకుండా పట్టుకోండి.'};
   GUIDE_TE.text_hold='ఒక వచన భాగం కనిపిస్తోంది. ఫోన్‌ను కదపకండి. పేజీలో కొన్ని భాగాలు కనిపించకపోవచ్చు.';
   GUIDE_TE.text_hold_2='ఫోన్‌ను కదపకుండా పట్టుకోండి. కనిపిస్తున్న వచన భాగం మాత్రమే పంపబడుతుంది.';
+  Object.assign(GUIDE_TEXT,{"move_left_2": "Move a little more to the left.", "move_right_2": "Move a little more to the right.", "move_top_2": "Move a little more towards the top of the phone.", "move_bottom_2": "Move a little more towards the bottom of the phone.", "one_page_2": "Aim at just one of the visible pages.", "plain_2": "Point towards the printed words and hold the phone steady.", "edges_unclear_2": "Hold the phone parallel to the paper and move slowly."});
+  Object.assign(GUIDE_TE,{"move_left_2": "ఫోన్‌ను ఇంకొంచెం ఎడమ వైపుకు జరపండి.", "move_right_2": "ఫోన్‌ను ఇంకొంచెం కుడి వైపుకు జరపండి.", "move_top_2": "ఫోన్‌ను పై అంచు వైపుకు ఇంకొంచెం జరపండి.", "move_bottom_2": "ఫోన్‌ను కింది అంచు వైపుకు ఇంకొంచెం జరపండి.", "one_page_2": "కనిపిస్తున్న పేజీలలో ఒకే పేజీ వైపు ఫోన్‌ను చూపించండి.", "plain_2": "ముద్రించిన పదాల వైపు ఫోన్‌ను చూపించి కదపకుండా పట్టుకోండి.", "edges_unclear_2": "ఫోన్‌ను పేజీకి సమాంతరంగా పట్టుకుని నెమ్మదిగా కదపండి."});
   function currentLang(){return select.value||'en-IN';}
   function initialLang(){
     try{const saved=localStorage.getItem(LANG_KEY);if(LANGS[saved])return saved;}catch(e){}
@@ -163,7 +166,7 @@
     if(!valid(id))return;
     if(appVoice())say('Starting the camera.');
     window.Guided.start(
-      ()=>{if(!valid(id))return;show('camera',['shutter','stopTrying'],'shutter');say('Point the phone at one page on a contrasting surface. Hold still. The photo is automatic.');},
+      ()=>{if(!valid(id))return;show('camera',['shutter','stopTrying'],'shutter');say('Point the phone at one page. Hold still. The photo is automatic.');},
       (file,mode)=>{if(valid(id))read(file,id,mode);},
       msg=>failure(id,msg),
       key=>{
@@ -172,7 +175,7 @@
         const map=readingLang==='te-IN'?GUIDE_TE:GUIDE_TEXT;
         silence(); log('guidance '+key);
         say(map[key]||map[base],readingLang==='te-IN'?'te-IN':'en-IN');
-        cue(key,id,2000);
+        return cue(GUIDE_TEXT[key]?key:base,id,6500);
       }, {visibleText:visibleTextMode.checked}
     );
   }
@@ -327,11 +330,11 @@
       const shot=document.createElement('canvas'),scale=Math.min(1,1800/Math.max(image.width,image.height));
       shot.width=Math.round(image.width*scale);shot.height=Math.round(image.height*scale);shot.getContext('2d').drawImage(image,0,0,shot.width,shot.height);image.close();
       /* A photo the reader chose is a deliberate act, so it gets two chances:
-       * the whole-page crop first, then a tight text-column crop. Both are
+       * the whole-page crop first, then an explicitly opted-in text-column crop. Both are
        * bounded crops; the full frame is never encoded. */
-      let mode=visibleTextMode.checked?'text_region':'perspective';
-      let crop=visibleTextMode.checked?null:window.DocumentEdges.isolateStill(shot);
-      if(!crop&&window.VisibleTextRegion){crop=window.VisibleTextRegion.crop(shot,null);if(crop)mode='text_region';}
+      let mode='perspective';
+      let crop=window.DocumentEdges.isolateStill(shot);
+      if(!crop&&visibleTextMode.checked&&window.VisibleTextRegion){crop=window.VisibleTextRegion.crop(shot,null);if(crop)mode='text_region';}
       if(!crop)throw Error('No isolated page');
       const blob=await new Promise(resolve=>crop.toBlob(resolve,'image/jpeg',.94));
       if(!valid(id))return;
@@ -393,4 +396,5 @@
   idle('Reading in '+LANGS[currentLang()]+'. Choose Start scanning.');
   select.focus({preventScroll:true});
 })();
+
 

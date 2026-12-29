@@ -9,7 +9,7 @@
    * still has to hold: a single candidate, area inside the window, rectErr, and
    * a clear margin from every frame edge, which is what keeps a full-frame
    * upload impossible. */
-  const CFG={workW:240,minArea:0.20,maxArea:0.92,maxRectErr:0.39,minSupport:0.45,borderPad:5};
+  const CFG={workW:360,minArea:0.20,maxArea:0.92,maxRectErr:0.39,minSupport:0.45,borderPad:5};
   let cvReady=false, cvLoading=false;
   const detCanvas=document.createElement('canvas'),detCtx=detCanvas.getContext('2d',{willReadFrequently:true});
   function loadDetector(){
@@ -35,10 +35,16 @@
   function hullQuad(ct) {
     var hull = new cv.Mat(), ap = new cv.Mat(), q = null;
     cv.convexHull(ct, hull);
-    cv.approxPolyDP(hull, ap, 0.02 * cv.arcLength(hull, true), true);
-    if (ap.rows === 4 && cv.isContourConvex(ap)) {
-      q = [];
-      for (var k = 0; k < 4; k++) q.push([ap.data32S[k * 2], ap.data32S[k * 2 + 1]]);
+    const hullArea=cv.contourArea(hull), perimeter=cv.arcLength(hull,true);
+    // Rounded corners and curved paper edges need a fitted quadrilateral,
+    // not an exact vertex count at one arbitrary simplification tolerance.
+    // The fitted polygon must still describe the measured hull closely.
+    for(const eps of [0.015,0.02,0.026,0.033,0.04,0.05]){
+      cv.approxPolyDP(hull,ap,eps*perimeter,true);
+      if(ap.rows!==4||!cv.isContourConvex(ap))continue;
+      if(hullArea<=0||cv.contourArea(ap)/hullArea<0.88)continue;
+      q=[];for(let k=0;k<4;k++)q.push([ap.data32S[k*2],ap.data32S[k*2+1]]);
+      break;
     }
     ap.delete(); hull.delete();
     return q;
@@ -114,7 +120,7 @@
       var fromMask=i>=contours.size();
       var ct = fromMask?maskContours.get(i-contours.size()):contours.get(i);
       var area = cv.contourArea(ct);
-      if (area > bestArea && area >= 0.06 * frame) { bestArea = area; bestIdx = i; bestFromMask = fromMask; }
+      if (area > bestArea && area >= 0.025 * frame && area < 0.96 * frame) { bestArea = area; bestIdx = i; bestFromMask = fromMask; }
       if (area >= CFG.minArea * frame && area <= CFG.maxArea * frame) {
         var peri = cv.arcLength(ct, true);
         var ap = new cv.Mat();
@@ -284,10 +290,11 @@
    * from text or page size, and none asks the phone to be moved further away. */
   function direct(p, count) {
     // One page, every gate passed: nothing to change, so the capture may go ahead.
-    if (count === 1) return 'hold';
+    if (count === 1 && p) { var dx=p.cx-.5,dy=p.cy-.5; if(Math.abs(dx)>.105&&Math.abs(dx)>=Math.abs(dy))return dx<0?'move_left':'move_right'; if(Math.abs(dy)>.105)return dy<0?'move_top':'move_bottom'; return 'hold'; }
     // More than one page boundary: ask for one page, not a direction.
     if (count > 1) return 'one_page';
-    if (!p || p.areaFrac < 0.10) return 'plain';
+    if (!p) return 'plain';
+    if(p.areaFrac<.10&&(!(p.support>=.50)||!(p.rectErr<=.39)))return 'plain';
     var dx = p.cx - 0.5, dy = p.cy - 0.5;
     // The largest error first: an off-centre page is the one thing that fixes most frames.
     if (Math.abs(dx) > 0.105 && Math.abs(dx) >= Math.abs(dy)) return dx < 0 ? 'move_left' : 'move_right';
@@ -340,6 +347,14 @@
       return cropToQuad(shot,padded,w,h)?.canvas||null;
     }catch(e){return null;}
   }
+  // Only called with the same immutable canvas that was just scanned.
+  // The coordinates are the measured polygon, not a guessed full-frame box.
+  function cropVerified(shot,q){
+    if(!q||!shot||!cvReady)return null;
+    const center=centroid(q.points);
+    const inset=q.points.map(pt=>[center[0]+(pt[0]-center[0])*.98,center[1]+(pt[1]-center[1])*.98]);
+    return cropToQuad(shot,inset,q.w,q.h)?.canvas||null;
+  }
   function isolateStill(shot){
     if(!cvReady||!shot||!shot.width||!shot.height)return null;
     const w=CFG.workW,h=Math.max(1,Math.round(shot.height*w/shot.width));
@@ -349,8 +364,9 @@
       if(qs.length!==1)return null;
       const points=orderQuad(qs[0].quad);
       if(new Set(points.map(p=>p.join(','))).size!==4)return null;
-      return straighten(shot,{points,w,h,area:qs[0].areaFrac});
+      return cropVerified(shot,{points,w,h,area:qs[0].areaFrac});
     }catch(e){return null;}
   }
-  window.DocumentEdges={load:loadDetector,find,scan,direct,same,straighten,isolateStill,guidance,ready:()=>cvReady};
+  window.DocumentEdges={load:loadDetector,find,scan,direct,same,straighten,isolateStill,cropVerified,guidance,ready:()=>cvReady};
 })();
+

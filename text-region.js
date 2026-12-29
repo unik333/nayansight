@@ -4,16 +4,16 @@
  */
 (function(){
 'use strict';
-const width=480;
+const widths=[480,640,800];
 const scratch=document.createElement('canvas'),cx=scratch.getContext('2d',{willReadFrequently:true});
 const key=l=>l.join(',');
 function med(a){a=[...a].sort((x,y)=>x-y);return a[Math.floor(a.length/2)]||0;}
-function inspect(input){
+function inspectAt(input,width){
   if(!window.DocumentEdges?.ready()||!input)return null;
   const iw=input.videoWidth||input.width,ih=input.videoHeight||input.height;
   if(!iw||!ih)return null;
   const w=width,h=Math.round(ih*w/iw);
-  if(h<150||h>1200)return null;
+  if(h<150||h>1500)return null;
   scratch.width=w;scratch.height=h;cx.drawImage(input,0,0,w,h);
   const mats=[];const own=m=>{mats.push(m);return m;};
   try{
@@ -31,7 +31,7 @@ function inspect(input){
     for(let i=0;i<contour.size();i++){
       let c=contour.get(i),b=cv.boundingRect(c);c.delete();
       const {x,y,width:bw,height:bh}=b;
-      if(bw<w*.12||bh<4||bh>h*.065||bw/bh<2.8)continue;
+      if(bw<w*.09||bh<4||bh>h*.065||bw/bh<2.8)continue;
       let roi=m.roi(b),density=cv.countNonZero(roi)/(bw*bh);roi.delete();
       if(density>=.055&&density<=.65)lines.push([x,y,bw,bh]);
     }
@@ -39,8 +39,8 @@ function inspect(input){
     if(lines.length>160)return null;
     const groups=[];
     for(const seed of lines){
-      const [x,y,bw,bh]=seed;if(bw<.23*w)continue;
-      const members=lines.filter(l=>l[2]>=.23*w&&Math.abs(l[0]-x)<=.07*w&&Math.abs(l[0]+l[2]-x-bw)<=.09*w).sort((a,b)=>a[1]-b[1]);
+      const [x,y,bw,bh]=seed;if(bw<.17*w)continue;
+      const members=lines.filter(l=>l[2]>=.17*w&&Math.abs(l[0]-x)<=.07*w&&Math.abs(l[0]+l[2]-x-bw)<=.09*w).sort((a,b)=>a[1]-b[1]);
       let cur=[];
       for(const l of members){
         if(cur.length&&l[1]-(cur.at(-1)[1]+cur.at(-1)[3])>Math.max(36,h*.07)){if(cur.length>=6)groups.push(cur);cur=[];}
@@ -117,14 +117,35 @@ function inspect(input){
   }catch(e){console.warn('Text region unavailable',e?.message);return null;}
   finally{for(const m of mats.reverse()){try{m.delete()}catch(e){}}}
 }
+function inspect(input){
+ let found=null;
+ for(const w of widths){
+   const next=inspectAt(input,w);
+   if(!next)continue;
+   if(found){
+     // Different scales must agree on the one intended column; a longer
+     // crop of the same column may contain additional heading/body lines.
+     const overlap=Math.max(0,Math.min(found.r,next.r)-Math.max(found.x,next.x))*Math.max(0,Math.min(found.b,next.b)-Math.max(found.y,next.y));
+     if(overlap/Math.min(found.area,next.area)<.82||Math.abs(found.x-next.x)>.07||Math.abs(found.r-next.r)>.07)return null;
+     if(next.area>found.area)found=next;
+   }else found=next;
+   if(found&&found.lines>=14)break;
+ }
+ return found;
+}
 function same(a,b){return !!(a&&b&&Math.abs(a.x-b.x)<.025&&Math.abs(a.y-b.y)<.032&&Math.abs(a.r-b.r)<.025&&Math.abs(a.b-b.b)<.032&&Math.abs(a.area-b.area)<.04);}
 function crop(shot,prior){
  const p=inspect(shot);if(!p||(prior&&!same(p,prior)))return null;
+ return cropVerified(shot,p);
+}
+function cropVerified(shot,p){
+ if(!p||!shot||p.x<0||p.y<0||p.r>1||p.b>1)return null;
  const x=Math.ceil(p.x*shot.width),y=Math.ceil(p.y*shot.height),r=Math.floor(p.r*shot.width),b=Math.floor(p.b*shot.height);
  if(r-x<100||b-y<100||(r-x)*(b-y)>=shot.width*shot.height*.77)return null;
  const out=document.createElement('canvas');out.width=r-x;out.height=b-y;
  out.getContext('2d').drawImage(shot,x,y,r-x,b-y,0,0,out.width,out.height);
  return out;
 }
-window.VisibleTextRegion={inspect,same,crop};
+window.VisibleTextRegion={inspect,same,crop,cropVerified};
 })();
+
