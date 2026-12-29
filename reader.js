@@ -6,7 +6,7 @@
   const ids = ['start','readPage','continueLast','recap','playDoc','stop','stopAll','resume','again','shutter','stopTrying','fallback'];
   const controls = Object.fromEntries(ids.map(k=>[k,$(k)]));
   const LANGS = {'te-IN':'Telugu','hi-IN':'Hindi','en-IN':'English','bn-IN':'Bengali','gu-IN':'Gujarati','kn-IN':'Kannada','ml-IN':'Malayalam','mr-IN':'Marathi','od-IN':'Odia','pa-IN':'Punjabi','ta-IN':'Tamil'};
-  const LANG_KEY='telugu-page-reader.lang.v1', SAVE_KEY='nayansight.progress.v2', MODE_KEY='nayansight.speechmode.v1';
+  const LANG_KEY='telugu-page-reader.lang.v1', SAVE_KEY='nayansight.progress.v2', MODE_KEY='nayansight.speechmode.v2';
   const select=$('lang'), status=$('status'), out=$('text'), startScreen=$('startScreen');
   const diagEnabled=new URLSearchParams(location.search).get('diag')==='1';
   let state='idle', generation=0, abort=null, chunks=[], position=0, readingLang='en-IN';
@@ -327,6 +327,10 @@
       read(new File([blob],'page.jpg',{type:'image/jpeg'}),id,'perspective');
     }catch(e){if(valid(id))failure(id,'I could not isolate one page. No photo was sent.');}
   };
+  /* v2 of the key on purpose: the first dot-26 build could write 'app' from a
+   * browser-restored radio without the reader choosing it, so any value under v1
+   * is untrustworthy and is deliberately ignored. Everyone lands on screen
+   * reader mode once, then their own choice is remembered. */
   /* The speech mode control. Screen reader mode is the default on a fresh
    * device: the reader who needs TalkBack is the one who meets the page first.
    * The choice is remembered. */
