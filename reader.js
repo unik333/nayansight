@@ -7,6 +7,7 @@
   const controls = Object.fromEntries(ids.map(k=>[k,$(k)]));
   const LANGS = {'te-IN':'Telugu','hi-IN':'Hindi','en-IN':'English','bn-IN':'Bengali','gu-IN':'Gujarati','kn-IN':'Kannada','ml-IN':'Malayalam','mr-IN':'Marathi','od-IN':'Odia','pa-IN':'Punjabi','ta-IN':'Tamil'};
   const LANG_KEY='telugu-page-reader.lang.v1', SAVE_KEY='nayansight.progress.v2', MODE_KEY='nayansight.speechmode.v2';
+  const visibleTextMode=$('visibleTextMode');
   const select=$('lang'), status=$('status'), out=$('text'), startScreen=$('startScreen');
   const diagEnabled=new URLSearchParams(location.search).get('diag')==='1';
   let state='idle', generation=0, abort=null, chunks=[], position=0, readingLang='en-IN';
@@ -49,7 +50,11 @@
     if(focusOn) focus(focusOn);
   }
   const GUIDE_TEXT={move_left:'Move the phone slightly left.',move_right:'Move the phone slightly right.',move_top:'Move the phone slightly towards its top edge.',move_bottom:'Move the phone slightly towards its bottom edge.',tilt:'Hold the phone parallel to the page.',hold:'Page edges detected. Hold still.',edges_unclear:'Page edges are unclear. Hold the phone flat over the page.',lift:'Keep the phone parallel to the page. Slowly lift it a little until the page edges are in view.',closer:'Move the phone a little closer to the page.',one_page:'Point the phone at one page only.',page_edges:'Turn the phone so the page edges are inside the picture.',farther:'Hold the phone a little further from the page so the whole page fits in the picture.',farther_2:'Move the phone further away, until you can see the table around the page.',closer_2:'Move the phone closer, until the page fills most of the picture.',page_edges_2:'Turn the phone until all four page edges are inside the picture.',tilt_2:'Straighten the phone so the top edge of the page runs level with the picture.',plain:'Hold the page on a plain surface. Fill the picture with the page. Keep it flat and still.'};
+  GUIDE_TEXT.text_hold='One text column detected. Hold still; some of the page may be missing.';
+  GUIDE_TEXT.text_hold_2='Keep the phone steady. Only the visible text column will be cropped.';
   const GUIDE_TE={move_left:'ఫోన్‌ను కొంచెం ఎడమ వైపుకు జరపండి.',move_right:'ఫోన్‌ను కొంచెం కుడి వైపుకు జరపండి.',move_top:'ఫోన్‌ను పై అంచు వైపుకు కొంచెం జరపండి.',move_bottom:'ఫోన్‌ను కింది అంచు వైపుకు కొంచెం జరపండి.',tilt:'ఫోన్‌ను పేజీకి సమాంతరంగా పట్టుకోండి.',hold:'పేజీ అంచులు కనిపిస్తున్నాయి. ఫోన్‌ను కదపకండి.',edges_unclear:'పేజీ అంచులు స్పష్టంగా కనిపించడం లేదు. ఫోన్‌ను పేజీ పైన సమాంతరంగా పట్టుకోండి.',lift:'ఫోన్‌ను పేజీకి సమాంతరంగా పట్టుకోండి. పేజీ అంచులు కనిపించే వరకు ఫోన్‌ను కొద్దిగా నెమ్మదిగా పైకి ఎత్తండి.',closer:'ఫోన్‌ను పేజీకి కొంచెం దగ్గరగా తీసుకురండి.',one_page:'ఒకే ఒక పేజీ మాత్రమే కనిపించేలా ఫోన్‌ను పట్టుకోండి.',page_edges:'పేజీ అంచులు చిత్రంలో కనిపించేలా ఫోన్‌ను తిప్పండి.',farther:'పేజీ మొత్తం చిత్రంలో కనిపించేలా ఫోన్‌ను కొంచెం దూరంగా పట్టుకోండి.',farther_2:'పేజీ చుట్టూ టేబుల్ కనిపించే వరకు ఫోన్‌ను మరింత దూరంగా తీసుకెళ్లండి.',closer_2:'పేజీ చిత్రంలో ఎక్కువ భాగం నిండే వరకు ఫోన్‌ను దగ్గరగా తీసుకురండి.',page_edges_2:'పేజీ నాలుగు అంచులు చిత్రంలో కనిపించేలా ఫోన్‌ను తిప్పండి.',tilt_2:'పేజీ పై అంచు చిత్రానికి సమాంతరంగా ఉండేలా ఫోన్‌ను నేరుగా పట్టుకోండి.',plain:'పేజీని సాదా ఉపరితలంపై పెట్టండి. పేజీ చిత్రం నిండా కనిపించేలా పట్టుకోండి. సమాంతరంగా, కదలకుండా పట్టుకోండి.'};
+  GUIDE_TE.text_hold='ఒక వచన భాగం కనిపిస్తోంది. ఫోన్‌ను కదపకండి. పేజీలో కొన్ని భాగాలు కనిపించకపోవచ్చు.';
+  GUIDE_TE.text_hold_2='ఫోన్‌ను కదపకుండా పట్టుకోండి. కనిపిస్తున్న వచన భాగం మాత్రమే పంపబడుతుంది.';
   function currentLang(){return select.value||'en-IN';}
   function initialLang(){
     try{const saved=localStorage.getItem(LANG_KEY);if(LANGS[saved])return saved;}catch(e){}
@@ -168,7 +173,7 @@
         silence(); log('guidance '+key);
         say(map[key]||map[base],readingLang==='te-IN'?'te-IN':'en-IN');
         cue(key,id,2000);
-      }
+      }, {visibleText:visibleTextMode.checked}
     );
   }
   function rejectMessage(code){
@@ -180,9 +185,9 @@
   }
   async function read(file,id,mode){
     if(!valid(id))return;
-    if(mode!=='perspective'){failure(id,'I could not isolate one page. No photo was sent.');return;}
+    if(mode!=='perspective'&&mode!=='text_region'){failure(id,'I could not isolate one page. No photo was sent.');return;}
     silence();window.Guided.stop();show('reading',['stopTrying'],'stopTrying');
-    say('Page cropped. Reading the visible text. Please wait.');
+    say(mode==='text_region'?'Visible text column cropped. Some parts of the page may be missing. Please wait.':'Page cropped. Reading the visible text. Please wait.');
     log('upload started; capture mode '+mode);
     let waiting=setTimeout(()=>{if(valid(id)&&state==='reading')say('Still reading the page. Please wait.');},8000);
     // Speak progress in the reader's chosen language while the server runs.
@@ -321,13 +326,18 @@
       if(!valid(id)){image.close();return;}
       const shot=document.createElement('canvas'),scale=Math.min(1,1800/Math.max(image.width,image.height));
       shot.width=Math.round(image.width*scale);shot.height=Math.round(image.height*scale);shot.getContext('2d').drawImage(image,0,0,shot.width,shot.height);image.close();
-      const crop=window.DocumentEdges.isolateStill(shot);
+      /* A photo the reader chose is a deliberate act, so it gets two chances:
+       * the whole-page crop first, then a tight text-column crop. Both are
+       * bounded crops; the full frame is never encoded. */
+      let mode=visibleTextMode.checked?'text_region':'perspective';
+      let crop=visibleTextMode.checked?null:window.DocumentEdges.isolateStill(shot);
+      if(!crop&&window.VisibleTextRegion){crop=window.VisibleTextRegion.crop(shot,null);if(crop)mode='text_region';}
       if(!crop)throw Error('No isolated page');
       const blob=await new Promise(resolve=>crop.toBlob(resolve,'image/jpeg',.94));
       if(!valid(id))return;
       if(!blob)throw Error('Empty crop');
-      read(new File([blob],'page.jpg',{type:'image/jpeg'}),id,'perspective');
-    }catch(e){if(valid(id))failure(id,'I could not isolate one page. No photo was sent.');}
+      read(new File([blob],'page.jpg',{type:'image/jpeg'}),id,mode);
+    }catch(e){if(valid(id))failure(id,'I could not find one page or one text column in that photo. No photo was sent. Keep other documents out of the picture and try again.');}
   };
   /* v2 of the key on purpose: the first dot-26 build could write 'app' from a
    * browser-restored radio without the reader choosing it, so any value under v1
@@ -383,3 +393,4 @@
   idle('Reading in '+LANGS[currentLang()]+'. Choose Start scanning.');
   select.focus({preventScroll:true});
 })();
+

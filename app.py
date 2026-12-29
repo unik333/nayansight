@@ -27,7 +27,7 @@ from starlette.responses import FileResponse, JSONResponse, Response, StreamingR
 from starlette.routing import Route
 from starlette.concurrency import run_in_threadpool
 
-BUILD = "dot-29"
+BUILD = "dot-30"
 
 # The eleven languages Sarvam speech and translation both cover.
 TTS_LANGS = ["te-IN", "hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
@@ -84,6 +84,7 @@ CUE_TEXT.update({
     "tilt_2": "పేజీ పై అంచు చిత్రానికి సమాంతరంగా ఉండేలా ఫోన్‌ను నేరుగా పట్టుకోండి.",
     "plain": "పేజీని సాదా ఉపరితలంపై పెట్టండి. పేజీ చిత్రం నిండా కనిపించేలా పట్టుకోండి. సమాంతరంగా, కదలకుండా పట్టుకోండి.",
 })
+CUE_TEXT.update({"text_hold": "ఒక వచన భాగం కనిపిస్తోంది. ఫోన్‌ను కదపకండి. పేజీలో కొన్ని భాగాలు కనిపించకపోవచ్చు.", "text_hold_2": "ఫోన్‌ను కదపకుండా పట్టుకోండి. కనిపిస్తున్న వచన భాగం మాత్రమే పంపబడుతుంది."})
 CUE_CACHE = {}
 
 # The same cues in English, so the screen can show what the voice is saying.
@@ -122,6 +123,7 @@ CUE_EN.update({
     "tilt_2": "Straighten the phone so the top edge of the page runs level with the picture.",
     "plain": "Hold the page on a plain surface. Fill the picture with the page. Keep it flat and still.",
 })
+CUE_EN.update({"text_hold": "One text column detected. Hold still; some of the page may be missing.", "text_hold_2": "Keep the phone steady. Only the visible text column will be cropped."})
 CUE_TEXT_CACHE = {}
 
 # The first thing a new reader needs to know is which language the app will
@@ -500,6 +502,10 @@ async def edges_js(request):
     return FileResponse(os.path.join(HERE, "edges.js"), media_type="text/javascript", headers=NO_STORE)
 
 
+async def text_region_js(request):
+    return FileResponse(os.path.join(HERE, "text-region.js"), media_type="text/javascript", headers=NO_STORE)
+
+
 async def reader_js(request):
     return FileResponse(os.path.join(HERE, "reader.js"), media_type="text/javascript", headers=NO_STORE)
 
@@ -707,7 +713,7 @@ async def read_page(request):
     # Reject legacy clients and uncropped requests rather than server-side
     # full-frame fallback. This flag is a client contract, not proof against
     # a malicious custom client.
-    if form.get("capture_mode") != "perspective":
+    if form.get("capture_mode") not in ("perspective", "text_region"):
         upload = form.get("file")
         if upload is not None and hasattr(upload, "close"):
             await upload.close()
@@ -982,6 +988,7 @@ app = Starlette(
         Route("/guided.js", guided_js),
         Route("/reader.js", reader_js),
         Route("/edges.js", edges_js),
+        Route("/text-region.js", text_region_js),
         Route("/vendor/opencv.js", vendor_opencv),
         Route("/api/cue/{key}", cue, methods=["GET"]),
         Route("/api/cue-text/{key}", cue_text, methods=["GET"]),
@@ -1043,3 +1050,4 @@ if __name__ == "__main__":
         while True:
             time.sleep(3600)
     uvicorn.run(app, host="0.0.0.0", port=port)
+
