@@ -104,6 +104,10 @@
   </div>
 
   <div id="startScreen">
+    <div style="margin:0 0 12px; padding:10px; border:1px solid #777; border-radius:6px">
+      <label for="visibleTextMode"><input id="visibleTextMode" type="checkbox" aria-describedby="visibleTextHint"> Read visible text (experimental book mode)</label>
+      <p id="visibleTextHint" style="font-size:0.95rem; margin:4px 0">Isolate one text column without requiring all page edges. Some text may be missing. Remove other documents before scanning. This experimental mode cannot identify every overlapping document.</p>
+    </div>
     <button id="start" type="button"
             aria-label="Start scanning. Only a detected page crop is sent to Sarvam for reading.">
       Start scanning
@@ -147,7 +151,9 @@
 </div>
 
 <script src="/edges.js" defer></script>
+<script src="/text-region.js" defer></script>
 <script src="/guided.js" defer></script>
 <script src="/reader.js" defer></script>
 </body>
 </html>
+
