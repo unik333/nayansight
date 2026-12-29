@@ -326,14 +326,18 @@
       if(!valid(id)){image.close();return;}
       const shot=document.createElement('canvas'),scale=Math.min(1,1800/Math.max(image.width,image.height));
       shot.width=Math.round(image.width*scale);shot.height=Math.round(image.height*scale);shot.getContext('2d').drawImage(image,0,0,shot.width,shot.height);image.close();
+      /* A photo the reader chose is a deliberate act, so it gets two chances:
+       * the whole-page crop first, then a tight text-column crop. Both are
+       * bounded crops; the full frame is never encoded. */
       let mode=visibleTextMode.checked?'text_region':'perspective';
-      const crop=visibleTextMode.checked?window.VisibleTextRegion.crop(shot,null):window.DocumentEdges.isolateStill(shot);
+      let crop=visibleTextMode.checked?null:window.DocumentEdges.isolateStill(shot);
+      if(!crop&&window.VisibleTextRegion){crop=window.VisibleTextRegion.crop(shot,null);if(crop)mode='text_region';}
       if(!crop)throw Error('No isolated page');
       const blob=await new Promise(resolve=>crop.toBlob(resolve,'image/jpeg',.94));
       if(!valid(id))return;
       if(!blob)throw Error('Empty crop');
       read(new File([blob],'page.jpg',{type:'image/jpeg'}),id,mode);
-    }catch(e){if(valid(id))failure(id,'I could not isolate one page. No photo was sent.');}
+    }catch(e){if(valid(id))failure(id,'I could not find one page or one text column in that photo. No photo was sent. Keep other documents out of the picture and try again.');}
   };
   /* v2 of the key on purpose: the first dot-26 build could write 'app' from a
    * browser-restored radio without the reader choosing it, so any value under v1

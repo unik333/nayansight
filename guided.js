@@ -97,21 +97,31 @@
         timer=setTimeout(loop,TICK_MS);
       }
       window.Guided.shootNow=()=>{
-        if(allowRegion&&regionTicks>=3&&steady>=3&&seenCount<=1)capture(id,onFrame,onError,true);
-        else if(!allowRegion&&boundaryTicks>=3&&steady>=3)capture(id,onFrame,onError);
-        else onGuide?.(window.DocumentEdges.direct(probe,seenCount));
+        // The shutter fires on one good look, not on the automatic stability
+        // timer. Whatever it produces is re-checked before anything is encoded.
+        if(allowRegion&&region&&seenCount<=1){capture(id,onFrame,onError,true);return;}
+        if(boundary||region){capture(id,onFrame,onError,false,true);return;}
+        onGuide?.(window.DocumentEdges.direct(probe,seenCount));
       };
       loop();
     }catch(e){if(id!==generation)return;stop();onError('Camera unavailable. Allow camera access or use the phone camera.');}
   }
-  function capture(id,onFrame,onError,useRegion=false){
+  function capture(id,onFrame,onError,useRegion=false,manual=false){
     if(id!==generation||capturing||!running||video.readyState<2||!video.videoWidth)return;
     capturing=true;
     try{
       const shot=document.createElement('canvas'),scale=Math.min(1,1800/Math.max(video.videoWidth,video.videoHeight));
       shot.width=Math.round(video.videoWidth*scale);shot.height=Math.round(video.videoHeight*scale);
       shot.getContext('2d').drawImage(video,0,0,shot.width,shot.height);
-      const corrected=useRegion?window.VisibleTextRegion.crop(shot,region):boundaryTicks>=3?window.DocumentEdges.straighten(shot,boundary):null;
+      let mode=useRegion?'text_region':'perspective';
+      let corrected=useRegion?window.VisibleTextRegion.crop(shot,region)
+        :(boundary?window.DocumentEdges.straighten(shot,boundary):null);
+      /* The shutter is the reader's own decision, so it also accepts a tight
+       * text-column crop when the page boundary will not hold. Still a crop. */
+      if(!corrected&&manual&&window.VisibleTextRegion){
+        corrected=window.VisibleTextRegion.crop(shot,region);
+        if(corrected)mode='text_region';
+      }
       // No other frame may be encoded or uploaded.
       release();
       if(!corrected){onError(noPage);return;}
@@ -119,7 +129,7 @@
         if(id!==generation)return;
         if(!blob){onError('Could not prepare the cropped page. No photo was sent.');return;}
         if(navigator.vibrate){try{navigator.vibrate(80);}catch(e){}}
-        onFrame(new File([blob],'page.jpg',{type:'image/jpeg'}),useRegion?'text_region':'perspective');
+        onFrame(new File([blob],'page.jpg',{type:'image/jpeg'}),mode);
       },'image/jpeg',.94);
     }catch(e){release();if(id===generation)onError(noPage);}
   }
