@@ -101,11 +101,14 @@
   }
   const valid=id=>id===generation;
   function timeout(ms){return new Promise(resolve=>setTimeout(resolve,ms));}
-  async function playBlob(blob,id,epoch){
+  async function playBlob(blob,id,epoch,preferElement){
     if(!valid(id)||epoch!==cueEpoch)return 'cancelled';
-    // The same unlocked AudioContext handles cues and speech. If it fails,
-    // use a native media element without starting two simultaneous players.
-    if(audioCtx){
+    /* A document paragraph plays through its own media element, not through the
+     * shared AudioContext. A long buffer source is silent for as long as the
+     * context is suspended, and a cue that lands mid-paragraph can stop the
+     * node it shares. An element keeps the phone's audio focus and survives
+     * both. Cues keep using the context, so the two never share a player. */
+    if(audioCtx&&!preferElement){
       try{
         const decoded=await audioCtx.decodeAudioData(await blob.arrayBuffer());
         if(!valid(id)||epoch!==cueEpoch)return 'cancelled';
@@ -130,6 +133,7 @@
   }
   async function cue(key,id,limit=2500){
     if(!appVoice())return;   // screen reader mode: no duplicate app-generated guidance
+    if(state==='playing'||state==='recap')return;   // never talk over the document
     const epoch=cueEpoch;
     try{
       const res=await Promise.race([fetch('/api/cue/'+key+'?lang='+encodeURIComponent(readingLang),{signal:abort.signal}),timeout(limit).then(()=>null)]);
@@ -253,7 +257,7 @@
         const blob=await getSpeech(i,id);
         if(!valid(id)||epoch!==cueEpoch||stopped)return;
         if(i+1<chunks.length)getSpeech(i+1,id).catch(()=>{});
-        const outcome=await playBlob(blob,id,epoch);
+        const outcome=await playBlob(blob,id,epoch,true);
         if(!valid(id)||epoch!==cueEpoch||stopped)return;
         if(outcome!=='ended'){
           show('paused',['resume','stopAll','again','recap'],'resume');
@@ -399,7 +403,11 @@
     setLive();
   }
   window.addEventListener('pageshow',()=>showMode());
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)showMode();});
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)return;
+    showMode();
+    try{if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});}catch(e){}
+  });
   let storedMode='sr';
   try{storedMode=localStorage.getItem(MODE_KEY)||'sr';}catch(e){}
   applyMode(storedMode,false);
