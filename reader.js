@@ -48,8 +48,8 @@
     setLive();
     if(focusOn) focus(focusOn);
   }
-  const GUIDE_TEXT={move_left:'Move the phone slightly left.',move_right:'Move the phone slightly right.',move_top:'Move the phone slightly towards its top edge.',move_bottom:'Move the phone slightly towards its bottom edge.',tilt:'Hold the phone parallel to the page.',hold:'Page edges detected. Hold still.',edges_unclear:'Page edges are unclear. Hold the phone flat over the page.',lift:'Keep the phone parallel to the page. Slowly lift it a little until the page edges are in view.',closer:'Move the phone a little closer to the page.',one_page:'Point the phone at one page only.',page_edges:'Turn the phone so the page edges are inside the picture.',plain:'Hold the page on a plain surface. Fill the picture with the page. Keep it flat and still.'};
-  const GUIDE_TE={move_left:'ఫోన్‌ను కొంచెం ఎడమ వైపుకు జరపండి.',move_right:'ఫోన్‌ను కొంచెం కుడి వైపుకు జరపండి.',move_top:'ఫోన్‌ను పై అంచు వైపుకు కొంచెం జరపండి.',move_bottom:'ఫోన్‌ను కింది అంచు వైపుకు కొంచెం జరపండి.',tilt:'ఫోన్‌ను పేజీకి సమాంతరంగా పట్టుకోండి.',hold:'పేజీ అంచులు కనిపిస్తున్నాయి. ఫోన్‌ను కదపకండి.',edges_unclear:'పేజీ అంచులు స్పష్టంగా కనిపించడం లేదు. ఫోన్‌ను పేజీ పైన సమాంతరంగా పట్టుకోండి.',lift:'ఫోన్‌ను పేజీకి సమాంతరంగా పట్టుకోండి. పేజీ అంచులు కనిపించే వరకు ఫోన్‌ను కొద్దిగా నెమ్మదిగా పైకి ఎత్తండి.',closer:'ఫోన్‌ను పేజీకి కొంచెం దగ్గరగా తీసుకురండి.',one_page:'ఒకే ఒక పేజీ మాత్రమే కనిపించేలా ఫోన్‌ను పట్టుకోండి.',page_edges:'పేజీ అంచులు చిత్రంలో కనిపించేలా ఫోన్‌ను తిప్పండి.',plain:'పేజీని సాదా ఉపరితలంపై పెట్టండి. పేజీ చిత్రం నిండా కనిపించేలా పట్టుకోండి. సమాంతరంగా, కదలకుండా పట్టుకోండి.'};
+  const GUIDE_TEXT={move_left:'Move the phone slightly left.',move_right:'Move the phone slightly right.',move_top:'Move the phone slightly towards its top edge.',move_bottom:'Move the phone slightly towards its bottom edge.',tilt:'Hold the phone parallel to the page.',hold:'Page edges detected. Hold still.',edges_unclear:'Page edges are unclear. Hold the phone flat over the page.',lift:'Keep the phone parallel to the page. Slowly lift it a little until the page edges are in view.',closer:'Move the phone a little closer to the page.',one_page:'Point the phone at one page only.',page_edges:'Turn the phone so the page edges are inside the picture.',farther:'Hold the phone a little further from the page so the whole page fits in the picture.',farther_2:'Move the phone further away, until you can see the table around the page.',closer_2:'Move the phone closer, until the page fills most of the picture.',page_edges_2:'Turn the phone until all four page edges are inside the picture.',tilt_2:'Straighten the phone so the top edge of the page runs level with the picture.',plain:'Hold the page on a plain surface. Fill the picture with the page. Keep it flat and still.'};
+  const GUIDE_TE={move_left:'ఫోన్‌ను కొంచెం ఎడమ వైపుకు జరపండి.',move_right:'ఫోన్‌ను కొంచెం కుడి వైపుకు జరపండి.',move_top:'ఫోన్‌ను పై అంచు వైపుకు కొంచెం జరపండి.',move_bottom:'ఫోన్‌ను కింది అంచు వైపుకు కొంచెం జరపండి.',tilt:'ఫోన్‌ను పేజీకి సమాంతరంగా పట్టుకోండి.',hold:'పేజీ అంచులు కనిపిస్తున్నాయి. ఫోన్‌ను కదపకండి.',edges_unclear:'పేజీ అంచులు స్పష్టంగా కనిపించడం లేదు. ఫోన్‌ను పేజీ పైన సమాంతరంగా పట్టుకోండి.',lift:'ఫోన్‌ను పేజీకి సమాంతరంగా పట్టుకోండి. పేజీ అంచులు కనిపించే వరకు ఫోన్‌ను కొద్దిగా నెమ్మదిగా పైకి ఎత్తండి.',closer:'ఫోన్‌ను పేజీకి కొంచెం దగ్గరగా తీసుకురండి.',one_page:'ఒకే ఒక పేజీ మాత్రమే కనిపించేలా ఫోన్‌ను పట్టుకోండి.',page_edges:'పేజీ అంచులు చిత్రంలో కనిపించేలా ఫోన్‌ను తిప్పండి.',farther:'పేజీ మొత్తం చిత్రంలో కనిపించేలా ఫోన్‌ను కొంచెం దూరంగా పట్టుకోండి.',farther_2:'పేజీ చుట్టూ టేబుల్ కనిపించే వరకు ఫోన్‌ను మరింత దూరంగా తీసుకెళ్లండి.',closer_2:'పేజీ చిత్రంలో ఎక్కువ భాగం నిండే వరకు ఫోన్‌ను దగ్గరగా తీసుకురండి.',page_edges_2:'పేజీ నాలుగు అంచులు చిత్రంలో కనిపించేలా ఫోన్‌ను తిప్పండి.',tilt_2:'పేజీ పై అంచు చిత్రానికి సమాంతరంగా ఉండేలా ఫోన్‌ను నేరుగా పట్టుకోండి.',plain:'పేజీని సాదా ఉపరితలంపై పెట్టండి. పేజీ చిత్రం నిండా కనిపించేలా పట్టుకోండి. సమాంతరంగా, కదలకుండా పట్టుకోండి.'};
   function currentLang(){return select.value||'en-IN';}
   function initialLang(){
     try{const saved=localStorage.getItem(LANG_KEY);if(LANGS[saved])return saved;}catch(e){}
@@ -162,9 +162,11 @@
       (file,mode)=>{if(valid(id))read(file,id,mode);},
       msg=>failure(id,msg),
       key=>{
-        if(!valid(id)||state!=="camera"||!GUIDE_TEXT[key])return;
+        const base=String(key||'').replace(/_2$/,'');
+        if(!valid(id)||state!=="camera"||!GUIDE_TEXT[base])return;
+        const map=readingLang==='te-IN'?GUIDE_TE:GUIDE_TEXT;
         silence(); log('guidance '+key);
-        say(readingLang==='te-IN'?GUIDE_TE[key]:GUIDE_TEXT[key],readingLang==='te-IN'?'te-IN':'en-IN');
+        say(map[key]||map[base],readingLang==='te-IN'?'te-IN':'en-IN');
         cue(key,id,2000);
       }
     );

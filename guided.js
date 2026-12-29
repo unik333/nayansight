@@ -4,11 +4,11 @@
   const video=document.getElementById('preview');
   const sample=document.createElement('canvas'),ctx=sample.getContext('2d',{willReadFrequently:true});
   const outline=document.getElementById('pageOutline'),polygon=document.getElementById('pagePolygon');
-  let boundary=null,boundaryTicks=0,ticks=0,attempts=0,lastGuideAt=0,probe=null,seenCount=0;
+  let boundary=null,boundaryTicks=0,ticks=0,attempts=0,lastGuideAt=0,probe=null,seenCount=0,lastGuideKey='';
   let generation=0,stream=null,timer=null,running=false,capturing=false;
   let startedAt=0,last=null,steady=0;
   const TICK_MS=150,SETTLE_MS=1750,ATTEMPT_MS=3300,DETECTOR_WAIT_MS=7000;
-  const noPage='I could not isolate one page. No photo was sent. Place one page on a contrasting surface and try again.';
+  const noPage='I could not see the whole page. No photo was sent. Hold the phone further from the page so the table shows around it, then try again.';
   function release(){
     if(timer)clearTimeout(timer);timer=null;
     if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
@@ -66,7 +66,14 @@
           // credible boundary is still visible. Skew/off-centering is okay:
           // perspective correction works without a perfectly centered page.
           if(now-startedAt>=1500&&attempts<2&&(attempts===0||now-lastGuideAt>=ATTEMPT_MS)){
-            if(guide!=='hold'){attempts++;lastGuideAt=now;onGuide?.(guide);}
+            if(guide!=='hold'){
+              // Never the same sentence twice: the second try names the same
+              // action with the detail the first one left out.
+              let key=guide;
+              if(key===lastGuideKey)key=key+'_2';
+              lastGuideKey=key.replace(/_2$/,'');
+              attempts++;lastGuideAt=now;onGuide?.(key);
+            }
           }
           if(attempts===2&&now-lastGuideAt>=ATTEMPT_MS){
             if(boundaryTicks>=3&&steady>=3){capture(id,onFrame,onError);return;}

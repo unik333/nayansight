@@ -27,7 +27,7 @@ from starlette.responses import FileResponse, JSONResponse, Response, StreamingR
 from starlette.routing import Route
 from starlette.concurrency import run_in_threadpool
 
-BUILD = "dot-27b"
+BUILD = "dot-28"
 
 # The eleven languages Sarvam speech and translation both cover.
 TTS_LANGS = ["te-IN", "hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
@@ -65,7 +65,7 @@ CUE_TEXT = {
     "camera_error": "కెమెరా తెరుచుకోలేదు. మళ్లీ ప్రయత్నించండి.",
 }
 CUE_TEXT.update({
-    "no_page": "ఒక పేజీ అంచులను గుర్తించలేకపోయాను. ఫోటో పంపలేదు. మళ్లీ ప్రయత్నించండి.",
+    "no_page": "పేజీ మొత్తం కనిపించలేదు. ఫోటో పంపలేదు. పేజీ చుట్టూ టేబుల్ కనిపించేలా ఫోన్‌ను కొంచెం దూరంగా పట్టుకోండి. తర్వాత మళ్లీ ప్రయత్నించండి.",
     "move_left": "ఫోన్‌ను కొంచెం ఎడమ వైపుకు జరపండి.",
     "move_right": "ఫోన్‌ను కొంచెం కుడి వైపుకు జరపండి.",
     "move_top": "ఫోన్‌ను పై అంచు వైపుకు కొంచెం జరపండి.",
@@ -77,6 +77,11 @@ CUE_TEXT.update({
     "lift": "ఫోన్‌ను పేజీకి సమాంతరంగా పట్టుకోండి. పేజీ అంచులు కనిపించే వరకు ఫోన్‌ను కొద్దిగా నెమ్మదిగా పైకి ఎత్తండి.",
     "one_page": "ఒకే ఒక పేజీ మాత్రమే కనిపించేలా ఫోన్‌ను పట్టుకోండి.",
     "page_edges": "పేజీ అంచులు చిత్రంలో కనిపించేలా ఫోన్‌ను తిప్పండి.",
+    "farther": "పేజీ మొత్తం చిత్రంలో కనిపించేలా ఫోన్‌ను కొంచెం దూరంగా పట్టుకోండి.",
+    "farther_2": "పేజీ చుట్టూ టేబుల్ కనిపించే వరకు ఫోన్‌ను మరింత దూరంగా తీసుకెళ్లండి.",
+    "closer_2": "పేజీ చిత్రంలో ఎక్కువ భాగం నిండే వరకు ఫోన్‌ను దగ్గరగా తీసుకురండి.",
+    "page_edges_2": "పేజీ నాలుగు అంచులు చిత్రంలో కనిపించేలా ఫోన్‌ను తిప్పండి.",
+    "tilt_2": "పేజీ పై అంచు చిత్రానికి సమాంతరంగా ఉండేలా ఫోన్‌ను నేరుగా పట్టుకోండి.",
     "plain": "పేజీని సాదా ఉపరితలంపై పెట్టండి. పేజీ చిత్రం నిండా కనిపించేలా పట్టుకోండి. సమాంతరంగా, కదలకుండా పట్టుకోండి.",
 })
 CUE_CACHE = {}
@@ -98,7 +103,7 @@ CUE_EN = {
     "camera_error": "The camera did not open. Choose Start scanning to try again.",
 }
 CUE_EN.update({
-    "no_page": "I could not isolate one page. No photo was sent. Try again.",
+    "no_page": "I could not see the whole page. No photo was sent. Hold the phone further from the page so the table shows around it, then try again.",
     "move_left": "Move the phone slightly left.",
     "move_right": "Move the phone slightly right.",
     "move_top": "Move the phone slightly towards its top edge.",
@@ -110,6 +115,11 @@ CUE_EN.update({
     "lift": "Keep the phone parallel to the page. Slowly lift it a little until the page edges are in view.",
     "one_page": "Point the phone at one page only.",
     "page_edges": "Turn the phone so the page edges are inside the picture.",
+    "farther": "Hold the phone a little further from the page so the whole page fits in the picture.",
+    "farther_2": "Move the phone further away, until you can see the table around the page.",
+    "closer_2": "Move the phone closer, until the page fills most of the picture.",
+    "page_edges_2": "Turn the phone until all four page edges are inside the picture.",
+    "tilt_2": "Straighten the phone so the top edge of the page runs level with the picture.",
     "plain": "Hold the page on a plain surface. Fill the picture with the page. Keep it flat and still.",
 })
 CUE_TEXT_CACHE = {}

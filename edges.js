@@ -296,7 +296,10 @@
     if (Math.abs(dx) > 0.105 && Math.abs(dx) >= Math.abs(dy)) return dx < 0 ? 'move_left' : 'move_right';
     if (Math.abs(dy) > 0.105) return dy < 0 ? 'move_top' : 'move_bottom';
     if (p.areaFrac < 0.30) return 'closer';
-    if (p.areaFrac > 0.92 || p.onBorder) return 'page_edges';
+    // The page fills the picture or its outline reaches the frame edge: the one
+    // movement that fixes it is distance, and it is the movement a reader cannot
+    // guess. Saying it is the whole point of measuring.
+    if (p.areaFrac > 0.92 || p.onBorder) return 'farther';
     if (p.rectErr > 0.39 || (p.tilt && p.tilt < 0.73)) return 'tilt';
     if (p.support < 0.65) return 'edges_unclear';
     return 'page_edges';
