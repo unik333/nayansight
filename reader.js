@@ -335,6 +335,13 @@
    * device: the reader who needs TalkBack is the one who meets the page first.
    * The choice is remembered. */
   const modeRadios={sr:$('modeSr'),app:$('modeApp')};
+  /* A radio group with a name the browser has never seen cannot have a stored
+   * checked state to restore, so the default in the markup is what a fresh page
+   * gets. Renaming keeps the two inputs grouped for a screen reader. */
+  try{
+    const group='speechmode-'+Math.random().toString(36).slice(2,8);
+    modeRadios.sr.name=group;modeRadios.app.name=group;
+  }catch(e){}
   function applyMode(next,announce){
     speechMode=(next==='app')?'app':'sr';
     try{localStorage.setItem(MODE_KEY,speechMode);}catch(e){}
@@ -358,12 +365,13 @@
     modeRadios.app.checked=speechMode==='app';
     setLive();
   });
-  window.addEventListener('pageshow',e=>{
-    if(!e.persisted)return;
+  function showMode(){
     modeRadios.sr.checked=speechMode==='sr';
     modeRadios.app.checked=speechMode==='app';
     setLive();
-  });
+  }
+  window.addEventListener('pageshow',()=>showMode());
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)showMode();});
   let storedMode='sr';
   try{storedMode=localStorage.getItem(MODE_KEY)||'sr';}catch(e){}
   applyMode(storedMode,false);
