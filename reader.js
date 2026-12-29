@@ -146,7 +146,8 @@
   }
   function save(){try{localStorage.setItem(SAVE_KEY,JSON.stringify({chunks,index:position,lang:readingLang,savedAt:Date.now()}));}catch(e){}}
   function clearSaved(){try{localStorage.removeItem(SAVE_KEY);}catch(e){}}
-  function idle(message='Choose Start scanning to begin.'){
+  function idle(message){
+    if(message===undefined)message=appVoice()?'Tap anywhere to start, or choose Start scanning.':'Choose Start scanning to begin.';
     show('idle',saved()?['start','continueLast']:['start']);say(message);focus('start');
   }
   function failure(id,message){
@@ -294,6 +295,18 @@
     else{show('paused',['resume','again','recap'],'resume');say('Choose Continue reading.');}
   }
   controls.start.onclick=start;controls.again.onclick=start;controls.readPage.onclick=start;
+  /* One tap anywhere starts the scan, in app voice mode only. With TalkBack
+   * running a single tap is how a reader explores the screen: it moves focus and
+   * never activates anything, so a tap handler there would fire on exploration
+   * and fight the focus box. In screen reader mode the Start scanning button
+   * stays the one announced control, activated by TalkBack's own gesture. */
+  document.addEventListener('click',e=>{
+    if(!appVoice())return;
+    if(state!=='idle'&&state!=='error')return;
+    if(startScreen.hidden)return;
+    if(e.target&&e.target.closest&&e.target.closest('button,select,input,label,a,summary'))return;
+    start();
+  },true);
   controls.stopTrying.onclick=()=>{invalidate();idle('Scanning cancelled. Choose Start scanning to try again.');};
   controls.shutter.onclick=()=>window.Guided.shootNow();
   controls.stop.onclick=pause;controls.resume.onclick=resume;controls.recap.onclick=recap;

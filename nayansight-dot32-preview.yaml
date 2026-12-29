@@ -1,0 +1,27 @@
+# Infrastructure only for the rescue preview. The service tracks dot-27-guidance,
+# separate branch so the candidate branch itself is deployed exactly as its
+# author pushed it, with no commit of ours on top. The two server-side values
+# are carried over by reference from nayansight-test14, so neither is read,
+# typed or written down anywhere.
+services:
+  - type: web
+    name: nayansight-dot32-preview
+    runtime: python
+    plan: free
+    branch: dot-32-tap
+    buildCommand: pip install -r requirements.txt
+    startCommand: python app.py
+    healthCheckPath: /healthz
+    envVars:
+      - key: SARVAM_API_KEY
+        fromService:
+          type: web
+          name: nayansight-test14
+          envVarKey: SARVAM_API_KEY
+      - key: TTS_MODEL
+        fromService:
+          type: web
+          name: nayansight-test14
+          envVarKey: TTS_MODEL
+      - key: TTS_SPEAKER
+        value: kavitha_te_narration
