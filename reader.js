@@ -341,8 +341,25 @@
       idle((speechMode==='sr'?'Screen reader mode. ':'App voice mode. ')+'Reading in '+LANGS[currentLang()]+'. Choose Start scanning.');
     }
   }
-  modeRadios.sr.onchange=()=>{if(modeRadios.sr.checked)applyMode('sr',true);};
-  modeRadios.app.onchange=()=>{if(modeRadios.app.checked)applyMode('app',true);};
+  /* Bind to click, not change. Chrome restores a radio's checked state on a
+   * reload and that can arrive as a change event, which used to flip a fresh
+   * visit into app voice mode without the reader touching anything. A click is
+   * always a real choice; a restored state never is. */
+  modeRadios.sr.addEventListener('click',()=>applyMode('sr',true));
+  modeRadios.app.addEventListener('click',()=>applyMode('app',true));
+  /* Restoration can also happen after this script runs, so the visible choice is
+   * put back once the page has finished loading. No announcement, no delay. */
+  window.addEventListener('load',()=>{
+    modeRadios.sr.checked=speechMode==='sr';
+    modeRadios.app.checked=speechMode==='app';
+    setLive();
+  });
+  window.addEventListener('pageshow',e=>{
+    if(!e.persisted)return;
+    modeRadios.sr.checked=speechMode==='sr';
+    modeRadios.app.checked=speechMode==='app';
+    setLive();
+  });
   let storedMode='sr';
   try{storedMode=localStorage.getItem(MODE_KEY)||'sr';}catch(e){}
   applyMode(storedMode,false);

@@ -72,15 +72,15 @@
 <div id="reader">
   <h1>NayanSight</h1>
 
-  <fieldset id="modeBox">
+  <fieldset id="modeBox" autocomplete="off">
     <legend>Speech mode</legend>
     <div class="modeRow">
-      <input type="radio" name="speechmode" id="modeSr" value="sr" aria-describedby="modeSrHint">
+      <input type="radio" name="speechmode" id="modeSr" value="sr" checked autocomplete="off" aria-describedby="modeSrHint">
       <label for="modeSr">Screen reader mode</label>
     </div>
     <p class="modeHint" id="modeSrHint">TalkBack reads the guidance and the status. The page is read only when you press Play document.</p>
     <div class="modeRow">
-      <input type="radio" name="speechmode" id="modeApp" value="app" aria-describedby="modeAppHint">
+      <input type="radio" name="speechmode" id="modeApp" value="app" autocomplete="off" aria-describedby="modeAppHint">
       <label for="modeApp">App voice mode</label>
     </div>
     <p class="modeHint" id="modeAppHint">The app speaks the guidance and starts reading the page by itself.</p>
