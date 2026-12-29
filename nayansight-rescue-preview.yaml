@@ -1,4 +1,4 @@
-# Infrastructure only for the dot-rescue-text-1 preview. This file lives on a
+# Infrastructure only for the rescue preview. The service tracks dot-27-guidance,
 # separate branch so the candidate branch itself is deployed exactly as its
 # author pushed it, with no commit of ours on top. The two server-side values
 # are carried over by reference from nayansight-test14, so neither is read,
@@ -8,7 +8,7 @@ services:
     name: nayansight-rescue-preview
     runtime: python
     plan: free
-    branch: dot-rescue-text-1
+    branch: dot-27-guidance
     buildCommand: pip install -r requirements.txt
     startCommand: python app.py
     healthCheckPath: /healthz
