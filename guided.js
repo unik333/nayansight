@@ -56,7 +56,9 @@
           // good enough to capture yet. 'hold' only when every gate passes.
           const guide=window.DocumentEdges.direct(probe,seenCount);
           // A centered stable outline can be captured without waiting for retries.
-          if(guide==='hold'&&steady>=3){
+          // The outline must also have been stable for three scans: capture()
+          // straightens only from a stable boundary and refuses without one.
+          if(guide==='hold'&&boundaryTicks>=3&&steady>=3){
             if(!holdSince){holdSince=now;onGuide?.('hold');}
             if(now-startedAt>=SETTLE_MS&&now-holdSince>=800){capture(id,onFrame,onError);return;}
           }else holdSince=0;
