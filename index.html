@@ -54,12 +54,37 @@
   #privacyNote { margin: 0 0 12px; padding: 10px 12px; font-size: 1rem; color: #111;
                  background: #f4f4f4; border: 1px solid #bbb; border-radius: 10px;
                  text-align: center; }
+
+  /* Speech mode: the first control on the page, because the choice decides what
+     speaks. Two large native radio rows, each with its own plain-words hint. */
+  #modeBox { border: 2px solid #222; border-radius: 14px; padding: 10px 14px 14px;
+             margin: 0 0 14px; }
+  #modeBox legend { font-size: 1.05rem; font-weight: 700; padding: 0 6px; }
+  .modeRow { display: flex; align-items: flex-start; gap: 12px; margin: 10px 0 2px; }
+  .modeRow input { width: 28px; height: 28px; margin: 2px 0 0; flex: 0 0 auto; }
+  .modeRow label { font-size: 1.15rem; font-weight: 700; line-height: 1.3; }
+  .modeHint { margin: 0 0 6px 40px; font-size: 0.98rem; color: #333; line-height: 1.4; }
+  .modeRow input:focus-visible { outline: 4px solid #0a58ca; outline-offset: 3px; }
 </style>
 </head>
 <body>
 
 <div id="reader">
   <h1>NayanSight</h1>
+
+  <fieldset id="modeBox">
+    <legend>Speech mode</legend>
+    <div class="modeRow">
+      <input type="radio" name="speechmode" id="modeSr" value="sr" aria-describedby="modeSrHint">
+      <label for="modeSr">Screen reader mode</label>
+    </div>
+    <p class="modeHint" id="modeSrHint">TalkBack reads the guidance and the status. The page is read only when you press Play document.</p>
+    <div class="modeRow">
+      <input type="radio" name="speechmode" id="modeApp" value="app" aria-describedby="modeAppHint">
+      <label for="modeApp">App voice mode</label>
+    </div>
+    <p class="modeHint" id="modeAppHint">The app speaks the guidance and starts reading the page by itself.</p>
+  </fieldset>
 
   <div id="langrow">
     <label for="lang" id="langLabel">Reading language</label>
@@ -92,7 +117,9 @@
   <button class="big" id="continueLast" type="button" hidden>Continue from last time</button>
   <button class="big" id="readPage" type="button" hidden>Read a page</button>
   <button class="big" id="recap" type="button" hidden>What did I just read</button>
-  <button class="big" id="stop" type="button" hidden>Stop reading</button>
+  <button class="big" id="playDoc" type="button" hidden>Play document</button>
+  <button class="big" id="stop" type="button" hidden>Pause reading</button>
+  <button class="big" id="stopAll" type="button" hidden>Stop reading</button>
   <button class="big" id="resume" type="button" hidden>Continue reading</button>
   <button class="big" id="again" type="button" hidden>Read another page</button>
 

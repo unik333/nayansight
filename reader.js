@@ -3,13 +3,17 @@
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
-  const ids = ['start','readPage','continueLast','recap','stop','resume','again','shutter','stopTrying','fallback'];
+  const ids = ['start','readPage','continueLast','recap','playDoc','stop','stopAll','resume','again','shutter','stopTrying','fallback'];
   const controls = Object.fromEntries(ids.map(k=>[k,$(k)]));
   const LANGS = {'te-IN':'Telugu','hi-IN':'Hindi','en-IN':'English','bn-IN':'Bengali','gu-IN':'Gujarati','kn-IN':'Kannada','ml-IN':'Malayalam','mr-IN':'Marathi','od-IN':'Odia','pa-IN':'Punjabi','ta-IN':'Tamil'};
-  const LANG_KEY='telugu-page-reader.lang.v1', SAVE_KEY='nayansight.progress.v2';
+  const LANG_KEY='telugu-page-reader.lang.v1', SAVE_KEY='nayansight.progress.v2', MODE_KEY='nayansight.speechmode.v1';
   const select=$('lang'), status=$('status'), out=$('text'), startScreen=$('startScreen');
   const diagEnabled=new URLSearchParams(location.search).get('diag')==='1';
   let state='idle', generation=0, abort=null, chunks=[], position=0, readingLang='en-IN';
+  /* Two ways to speak, chosen by the reader and remembered on the device.
+   * 'sr': TalkBack does all the talking; the app plays only the document, on request.
+   * 'app': the app speaks guidance and reads the page by itself, as before. */
+  let speechMode='sr', lastSaid='';
   let audioCtx=null, source=null, media=null, finishPlayback=null, cueEpoch=0, speechCache=new Map(), stopped=false;
   function log(s) {
     if(!diagEnabled) return;
@@ -17,13 +21,31 @@
     box.textContent=(box.textContent+'\n'+new Date().toISOString().slice(11,23)+' '+s).trim().split('\n').slice(-50).join('\n');
   }
   $('diagCopy').onclick=()=>navigator.clipboard?.writeText($('diag').textContent).catch(()=>{});
-  function say(s,lang='en') { status.lang=lang.split('-')[0]; status.textContent=s; }
-  function focus(id) { try { controls[id]?.focus({preventScroll:true}); } catch(e){} }
+  function appVoice(){return speechMode==='app';}
+  function setLive(){
+    // In app voice mode the app itself speaks, so the live region stays quiet and
+    // TalkBack does not repeat every line in a second voice.
+    status.setAttribute('aria-live',appVoice()?'off':'polite');
+  }
+  function say(s,lang='en') {
+    // Brief and deduplicated: the same sentence is never written twice in a row.
+    const text=String(s||'').trim();
+    if(!text||text===lastSaid)return;
+    lastSaid=text;
+    status.lang=lang.split('-')[0];status.textContent=text;
+  }
+  function focus(id) {
+    // Screen reader mode never moves focus by itself: an automatic focus change
+    // makes TalkBack talk over whatever is happening.
+    if(!appVoice())return;
+    try { controls[id]?.focus({preventScroll:true}); } catch(e){}
+  }
   function show(name,visible,focusOn) {
     state=name;
     ids.forEach(id=>controls[id].hidden=!visible.includes(id));
     startScreen.hidden=!visible.includes('start');
-    select.disabled=['opening','camera','reading','playing','paused','recap'].includes(name);
+    select.disabled=['opening','camera','reading','playing','paused','recap','readyToPlay'].includes(name);
+    setLive();
     if(focusOn) focus(focusOn);
   }
   const GUIDE_TEXT={move_left:'Move the phone slightly left.',move_right:'Move the phone slightly right.',move_top:'Move the phone slightly towards its top edge.',move_bottom:'Move the phone slightly towards its bottom edge.',tilt:'Hold the phone parallel to the page.',hold:'Page edges detected. Hold still.',edges_unclear:'Page edges are unclear. Hold the phone flat over the page.',lift:'Keep the phone parallel to the page. Slowly lift it a little until the page edges are in view.'};
@@ -61,7 +83,7 @@
     if(source){try{source.onended=null;source.stop();source.disconnect();}catch(e){}source=null;}
     if(media){try{media.onended=null;media.onerror=null;media.pause();}catch(e){}media=null;}
     if(finishPlayback){const f=finishPlayback;finishPlayback=null;f('cancelled');}
-    status.setAttribute('aria-live','polite');
+    setLive();
   }
   function invalidate(){
     generation++;silence();
@@ -99,6 +121,7 @@
     });
   }
   async function cue(key,id,limit=2500){
+    if(!appVoice())return;   // screen reader mode: no duplicate app-generated guidance
     const epoch=cueEpoch;
     try{
       const res=await Promise.race([fetch('/api/cue/'+key+'?lang='+encodeURIComponent(readingLang),{signal:abort.signal}),timeout(limit).then(()=>null)]);
@@ -133,7 +156,7 @@
     say('Only the detected page crop is sent to Sarvam. Hold your phone over one page. The photo is automatic.');
     await cue('privacy',id);
     if(!valid(id))return;
-    say('Starting the camera.');
+    if(appVoice())say('Starting the camera.');
     window.Guided.start(
       ()=>{if(!valid(id))return;show('camera',['shutter','stopTrying'],'shutter');say('Point the phone at one page on a contrasting surface. Hold still. The photo is automatic.');},
       (file,mode)=>{if(valid(id))read(file,id,mode);},
@@ -175,10 +198,16 @@
       if(!content||!Array.isArray(data.chunks)||!data.chunks.some(x=>String(x).trim())){failure(id,'No readable text was found.');return;}
       chunks=data.chunks.map(String).filter(x=>x.trim());position=0;
       out.textContent=content;out.lang=readingLang.split('-')[0];
-      show('playing',['stop','again','recap'],'stop');
-      say('Reading the visible text. Some parts of the page may be missing. AI-generated voice.');
       // Do not announce full-page success from a rectangular shape.
-      save();getSpeech(0,id).catch(()=>{});await cue('partial',id);if(valid(id)&&state==='playing')await playFrom(id);
+      save();
+      if(!appVoice()){
+        show('readyToPlay',['playDoc','again','recap']);
+        say('Page read. Press Play document to hear it. Some parts of the page may be missing. AI-generated voice.');
+        return;
+      }
+      show('playing',['stop','stopAll','again','recap'],'stop');
+      say('Reading the visible text. Some parts of the page may be missing. AI-generated voice.');
+      getSpeech(0,id).catch(()=>{});await cue('partial',id);if(valid(id)&&state==='playing')await playFrom(id);
     }catch(e){if(valid(id))failure(id,'The page could not be read. Check the connection.');}
     finally{clearTimeout(waiting);}
   }
@@ -208,23 +237,22 @@
     const epoch=cueEpoch;stopped=false;
     while(valid(id)&&epoch===cueEpoch&&!stopped&&position<chunks.length){
       const i=position;save();
-      say('Preparing paragraph '+(i+1)+' of '+chunks.length+'.');
+      if(i===0)say('Reading the page.');
       try{
         const blob=await getSpeech(i,id);
         if(!valid(id)||epoch!==cueEpoch||stopped)return;
         if(i+1<chunks.length)getSpeech(i+1,id).catch(()=>{});
-        say('Reading paragraph '+(i+1)+' of '+chunks.length+'.');
         const outcome=await playBlob(blob,id,epoch);
         if(!valid(id)||epoch!==cueEpoch||stopped)return;
         if(outcome!=='ended'){
-          show('paused',['resume','again','recap'],'resume');
+          show('paused',['resume','stopAll','again','recap'],'resume');
           say('Audio did not start. Choose Continue reading to retry this paragraph.');return;
         }
         speechCache.delete(i);position++;
         if(position<chunks.length)await timeout(400);
       }catch(e){
         if(!valid(id)||epoch!==cueEpoch||stopped)return;
-        show('paused',['resume','again','recap'],'resume');
+        show('paused',['resume','stopAll','again','recap'],'resume');
         say('Could not play this paragraph. Choose Continue reading to retry.');return;
       }
     }
@@ -235,23 +263,23 @@
   }
   function pause(){
     if(!['playing','recap'].includes(state))return;
-    stopped=true;silence();save();show('paused',['resume','again','recap'],'resume');
-    say('Stopped. Continue reading repeats the current paragraph.');
+    stopped=true;silence();save();show('paused',['resume','stopAll','again','recap'],'resume');
+    say('Paused. Continue reading repeats the current paragraph.');
   }
   function resume(){
-    if(state!=='paused')return;unlock();silence();speechCache.delete(position);show('playing',['stop','again','recap'],'stop');playFrom(generation);
+    if(state!=='paused')return;unlock();silence();speechCache.delete(position);show('playing',['stop','stopAll','again','recap'],'stop');playFrom(generation);
   }
   async function recap(){
     if(!chunks.length)return;unlock();silence();
     const id=generation, epoch=cueEpoch, wasPlaying=state==='playing';
     const idx=Math.max(0,Math.min(position,chunks.length-1));
-    show('recap',['stop','again'],'stop');say('Repeating paragraph '+(idx+1)+'.');
+    show('recap',['stop','stopAll','again'],'stop');say('Repeating the current paragraph.');
     try{
       const b=await getSpeech(idx,id);if(!valid(id)||epoch!==cueEpoch)return;
       await playBlob(b,id,epoch);
     }catch(e){}
     if(!valid(id)||epoch!==cueEpoch)return;
-    if(wasPlaying){show('playing',['stop','again','recap']);playFrom(id);}
+    if(wasPlaying){show('playing',['stop','stopAll','again','recap']);playFrom(id);}
     else if(position>=chunks.length){show('finished',['again','recap'],'again');say('Finished reading the visible text.');}
     else{show('paused',['resume','again','recap'],'resume');say('Choose Continue reading.');}
   }
@@ -259,10 +287,22 @@
   controls.stopTrying.onclick=()=>{invalidate();idle('Scanning cancelled. Choose Start scanning to try again.');};
   controls.shutter.onclick=()=>window.Guided.shootNow();
   controls.stop.onclick=pause;controls.resume.onclick=resume;controls.recap.onclick=recap;
+  controls.playDoc.onclick=()=>{
+    if(!chunks.length)return;
+    unlock();silence();stopped=false;
+    show('playing',['stop','stopAll','again','recap'],'stop');
+    say('Playing the page.');
+    playFrom(generation);
+  };
+  controls.stopAll.onclick=()=>{
+    stopped=true;silence();save();
+    show('finished',['again','recap'],'again');
+    say('Stopped. Choose Read another page to scan again, or continue from last time later.');
+  };
   controls.continueLast.onclick=()=>{
     const p=saved();if(!p){idle();return;}unlock();const id=invalidate();
     readingLang=p.lang;chunks=p.chunks;position=p.index;out.lang=readingLang.split('-')[0];out.textContent=chunks.join('\n\n');
-    show('playing',['stop','again','recap'],'stop');playFrom(id);
+    show('playing',['stop','stopAll','again','recap'],'stop');playFrom(id);
   };
   controls.fallback.onclick=()=>{unlock();$('camera').click();};
   $('camera').onchange=async()=>{
@@ -287,6 +327,26 @@
       read(new File([blob],'page.jpg',{type:'image/jpeg'}),id,'perspective');
     }catch(e){if(valid(id))failure(id,'I could not isolate one page. No photo was sent.');}
   };
+  /* The speech mode control. Screen reader mode is the default on a fresh
+   * device: the reader who needs TalkBack is the one who meets the page first.
+   * The choice is remembered. */
+  const modeRadios={sr:$('modeSr'),app:$('modeApp')};
+  function applyMode(next,announce){
+    speechMode=(next==='app')?'app':'sr';
+    try{localStorage.setItem(MODE_KEY,speechMode);}catch(e){}
+    modeRadios.sr.checked=speechMode==='sr';modeRadios.app.checked=speechMode==='app';
+    setLive();
+    if(announce){
+      invalidate();
+      idle((speechMode==='sr'?'Screen reader mode. ':'App voice mode. ')+'Reading in '+LANGS[currentLang()]+'. Choose Start scanning.');
+    }
+  }
+  modeRadios.sr.onchange=()=>{if(modeRadios.sr.checked)applyMode('sr',true);};
+  modeRadios.app.onchange=()=>{if(modeRadios.app.checked)applyMode('app',true);};
+  let storedMode='sr';
+  try{storedMode=localStorage.getItem(MODE_KEY)||'sr';}catch(e){}
+  applyMode(storedMode,false);
+
   window.addEventListener('pagehide',()=>{invalidate();});
   fetch('/healthz').then(r=>r.json()).then(d=>{$('build').textContent='build '+d.build;}).catch(()=>{});
   idle('Reading in '+LANGS[currentLang()]+'. Choose Start scanning.');
