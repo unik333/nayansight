@@ -27,7 +27,7 @@ from starlette.responses import FileResponse, JSONResponse, Response, StreamingR
 from starlette.routing import Route
 from starlette.concurrency import run_in_threadpool
 
-BUILD = "dot-31-capture"
+BUILD = "dot-32-lock"
 
 # The eleven languages Sarvam speech and translation both cover.
 TTS_LANGS = ["te-IN", "hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
@@ -1052,5 +1052,6 @@ if __name__ == "__main__":
         while True:
             time.sleep(3600)
     uvicorn.run(app, host="0.0.0.0", port=port)
+
 
 

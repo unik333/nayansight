@@ -39,3 +39,13 @@ a visible page boundary, select experimental book mode, use non-sensitive
 test material and clear surrounding documents. Strict mode can legitimately
 refuse clipped or ambiguous page outlines. Do not loosen the upload gate or
 claim a general privacy guarantee.
+
+
+## dot-32-lock
+Physical Android recording at 22:37 showed a valid text lock and repeated
+identical five-second hold cues before refusal. Manual camera upload read
+correctly. The fix commits the immutable validated frame as soon as the
+existing stable lock is reached, even if the advisory cue is playing.
+Hold cue is issued at most once. After two alignment attempts, a current
+validated crop can be committed after two agreeing stable scans; otherwise
+refuse. No change to detector, crop, OCR, translation or text-to-speech code.

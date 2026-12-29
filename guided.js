@@ -78,7 +78,7 @@ async function start(onReady,onFrame,onError,onGuide,options){
    stream=granted;video.srcObject=granted;video.hidden=false;await video.play();
    if(id!==generation)return;
    running=true;window.DocumentEdges.load();onReady();
-   let opened=performance.now(),began=0,last=null,stable=0,attempts=0,lastGuideAt=0,lastGuide='',holdAt=0,cueUntil=0,cueToken=0;
+   let opened=performance.now(),began=0,last=null,stable=0,attempts=0,lastGuideAt=0,lastGuide='',holdSpoken=false,cueUntil=0,cueToken=0;
    function speak(key){
      const token=++cueToken;cueUntil=performance.now()+10500;
      Promise.resolve(onGuide?.(key)).catch(()=>{}).finally(()=>{
@@ -101,15 +101,33 @@ async function start(onReady,onFrame,onError,onGuide,options){
       draw(d);
       report({event:'scan',width:frame.width,height:frame.height,mode:d.mode,count:d.e.count,probe:d.e.probe,text:d.t,guide:d.guide,stable});
       const centered=['hold','text_hold'].includes(d.guide);
-      if(d.candidate&&stable>=3&&(centered||attempts>=2)){
-       if(!holdAt&&now>=cueUntil){holdAt=now;speak(d.mode==='perspective'?'hold':'text_hold');}
-       if(holdAt&&now-holdAt>=1200&&now>=cueUntil){exportCrop(id,d,onFrame,onError);return;}
-      }else holdAt=0;
-      if(!holdAt&&!centered&&now>=cueUntil&&attempts<2&&(now-began>=1100)&&(attempts===0||now-lastGuideAt>=ALIGN)){
+      // Commit the exact frame at the instant the detector locks. Previously
+      // we announced HOLD, kept replacing the frame for the duration of speech,
+      // and lost the lock to normal hand motion. That restarted the hold cue
+      // indefinitely. The existing 3-frame stable criterion is unchanged.
+      const adjustmentsDone=attempts===2&&now>=cueUntil&&now-lastGuideAt>=ALIGN;
+      if(d.candidate&&stable>=3&&(centered||adjustmentsDone)){
+       report({event:'auto_lock',stable,mode:d.mode,attempts});
+       exportCrop(id,d,onFrame,onError);return;
+      }
+      // The hold hint is advisory, and can never delay/undo a valid lock.
+      // It is given once at most. read() announces the captured crop and
+      // cancels any still-playing guidance when the actual capture commits.
+      if(centered&&d.candidate&&!holdSpoken&&now>=cueUntil){
+       holdSpoken=true;speak(d.mode==='perspective'?'hold':'text_hold');
+      }
+      if(!centered&&now>=cueUntil&&attempts<2&&(now-began>=1100)&&(attempts===0||now-lastGuideAt>=ALIGN)){
        let key=d.guide;if(lastGuide===key)key+='_2';
        lastGuide=d.guide;lastGuideAt=now;attempts++;speak(key);
       }
-      if((attempts===2&&now>=cueUntil&&now-lastGuideAt>=ALIGN&&!holdAt)||now-began>32000){
+      if(adjustmentsDone||now-began>32000){
+       // At the limit take a current, already-validated crop if consecutive
+       // frames agree and movement is low. Never fall back to the raw image,
+       // a vanished candidate, or a guessed boundary.
+       if(d.candidate&&stable>=2&&motionOK){
+        report({event:'auto_lock_after_adjustments',stable,mode:d.mode,attempts});
+        exportCrop(id,d,onFrame,onError);return;
+       }
        fail(id,onError,'I could not isolate a readable page safely. No photo was sent.');return;
       }
       timer=setTimeout(loop,TICK);
@@ -128,3 +146,4 @@ async function start(onReady,onFrame,onError,onGuide,options){
 window.Guided={start,stop,shootNow:()=>manual?.(),running:()=>running};
 setTimeout(()=>window.DocumentEdges?.load(),100);
 })();
+
