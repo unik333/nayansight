@@ -4,7 +4,7 @@
   const video=document.getElementById('preview');
   const sample=document.createElement('canvas'),ctx=sample.getContext('2d',{willReadFrequently:true});
   const outline=document.getElementById('pageOutline'),polygon=document.getElementById('pagePolygon');
-  let boundary=null,boundaryTicks=0,ticks=0,attempts=0,lastGuideAt=0;
+  let boundary=null,boundaryTicks=0,ticks=0,attempts=0,lastGuideAt=0,probe=null,seenCount=0;
   let generation=0,stream=null,timer=null,running=false,capturing=false;
   let startedAt=0,last=null,steady=0;
   const TICK_MS=150,SETTLE_MS=1750,ATTEMPT_MS=3300,DETECTOR_WAIT_MS=7000;
@@ -22,7 +22,7 @@
       if(id!==generation){granted.getTracks().forEach(t=>t.stop());return;}
       stream=granted;video.srcObject=stream;video.hidden=false;await video.play();
       if(id!==generation)return;
-      running=true;startedAt=performance.now();last=null;steady=0;boundary=null;boundaryTicks=0;ticks=0;attempts=0;lastGuideAt=0;
+      running=true;startedAt=performance.now();last=null;steady=0;boundary=null;boundaryTicks=0;ticks=0;attempts=0;lastGuideAt=0;probe=null;
       window.DocumentEdges?.load();onReady();
       let detectorStarted=false,holdSince=0;
       function loop(){
@@ -43,14 +43,18 @@
           }
           last=pixels;
           if(++ticks%2===0){
-            const current=window.DocumentEdges.find(video);
+            const seen=window.DocumentEdges.scan(video);
+            probe=seen.probe;seenCount=seen.count;
+            const current=seen.boundary;
             if(current){
               boundaryTicks=window.DocumentEdges.same(current,boundary)?boundaryTicks+1:1;boundary=current;
               if(boundaryTicks>=2){outline.setAttribute('viewBox','0 0 '+current.w+' '+current.h);polygon.setAttribute('points',current.points.map(p=>p.join(',')).join(' '));outline.hidden=false;}
               else outline.hidden=true;
             }else{boundary=null;boundaryTicks=0;outline.hidden=true;}
           }
-          const guide=boundaryTicks>=3?window.DocumentEdges.guidance(boundary):null;
+          // One instruction from what the frame measures, whether or not it is
+          // good enough to capture yet. 'hold' only when every gate passes.
+          const guide=window.DocumentEdges.direct(probe,seenCount);
           // A centered stable outline can be captured without waiting for retries.
           if(guide==='hold'&&steady>=3){
             if(!holdSince){holdSince=now;onGuide?.('hold');}
@@ -60,7 +64,7 @@
           // credible boundary is still visible. Skew/off-centering is okay:
           // perspective correction works without a perfectly centered page.
           if(now-startedAt>=1500&&attempts<2&&(attempts===0||now-lastGuideAt>=ATTEMPT_MS)){
-            if(guide!=='hold'){attempts++;lastGuideAt=now;onGuide?.(guide||'lift');}
+            if(guide!=='hold'){attempts++;lastGuideAt=now;onGuide?.(guide);}
           }
           if(attempts===2&&now-lastGuideAt>=ATTEMPT_MS){
             if(boundaryTicks>=3&&steady>=3){capture(id,onFrame,onError);return;}
@@ -73,7 +77,7 @@
       }
       window.Guided.shootNow=()=>{
         if(boundaryTicks>=3&&steady>=3)capture(id,onFrame,onError);
-        else onGuide?.('lift');
+        else onGuide?.(window.DocumentEdges.direct(probe,seenCount));
       };
       loop();
     }catch(e){if(id!==generation)return;stop();onError('Camera unavailable. Allow camera access or use the phone camera.');}

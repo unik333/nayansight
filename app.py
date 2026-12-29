@@ -27,7 +27,7 @@ from starlette.responses import FileResponse, JSONResponse, Response, StreamingR
 from starlette.routing import Route
 from starlette.concurrency import run_in_threadpool
 
-BUILD = "dot-26b"
+BUILD = "dot-27"
 
 # The eleven languages Sarvam speech and translation both cover.
 TTS_LANGS = ["te-IN", "hi-IN", "en-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
@@ -75,6 +75,9 @@ CUE_TEXT.update({
     "hold": "పేజీ అంచులు కనిపిస్తున్నాయి. ఫోన్‌ను కదపకండి.",
     "edges_unclear": "పేజీ అంచులు స్పష్టంగా కనిపించడం లేదు. ఫోన్‌ను పేజీ పైన సమాంతరంగా పట్టుకోండి.",
     "lift": "ఫోన్‌ను పేజీకి సమాంతరంగా పట్టుకోండి. పేజీ అంచులు కనిపించే వరకు ఫోన్‌ను కొద్దిగా నెమ్మదిగా పైకి ఎత్తండి.",
+    "one_page": "ఒకే ఒక పేజీ మాత్రమే కనిపించేలా ఫోన్‌ను పట్టుకోండి.",
+    "page_edges": "పేజీ అంచులు చిత్రంలో కనిపించేలా ఫోన్‌ను తిప్పండి.",
+    "plain": "పేజీని సాదా ఉపరితలంపై పెట్టండి. పేజీ చిత్రం నిండా కనిపించేలా పట్టుకోండి. సమాంతరంగా, కదలకుండా పట్టుకోండి.",
 })
 CUE_CACHE = {}
 
@@ -105,6 +108,9 @@ CUE_EN.update({
     "hold": "Page edges detected. Hold still.",
     "edges_unclear": "Page edges are unclear. Hold the phone flat over the page.",
     "lift": "Keep the phone parallel to the page. Slowly lift it a little until the page edges are in view.",
+    "one_page": "Point the phone at one page only.",
+    "page_edges": "Turn the phone so the page edges are inside the picture.",
+    "plain": "Hold the page on a plain surface. Fill the picture with the page. Keep it flat and still.",
 })
 CUE_TEXT_CACHE = {}
 

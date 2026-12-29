@@ -24,6 +24,54 @@
     return [x / 4, y / 4];
   }
 
+  /* The four corners of the largest contour's convex hull, when it has four.
+   * Used only to measure a frame for guidance; never used to capture. */
+  function hullQuad(ct) {
+    var hull = new cv.Mat(), ap = new cv.Mat(), q = null;
+    cv.convexHull(ct, hull);
+    cv.approxPolyDP(hull, ap, 0.02 * cv.arcLength(hull, true), true);
+    if (ap.rows === 4 && cv.isContourConvex(ap)) {
+      q = [];
+      for (var k = 0; k < 4; k++) q.push([ap.data32S[k * 2], ap.data32S[k * 2 + 1]]);
+    }
+    ap.delete(); hull.delete();
+    return q;
+  }
+
+  function rectErrOf(p) {
+    var e = 0;
+    for (var k = 0; k < 4; k++) {
+      var a = p[(k + 3) % 4], b = p[k], d = p[(k + 1) % 4];
+      var v1 = [a[0] - b[0], a[1] - b[1]], v2 = [d[0] - b[0], d[1] - b[1]];
+      e += Math.abs((v1[0] * v2[0] + v1[1] * v2[1]) /
+        ((Math.hypot(v1[0], v1[1]) * Math.hypot(v2[0], v2[1])) || 1));
+    }
+    return e / 4;
+  }
+
+  function supportOf(p, edges, w, h) {
+    var hit = 0, tot = 0;
+    for (var k = 0; k < 4; k++) {
+      var a = p[k], b = p[(k + 1) % 4];
+      var n = Math.max(10, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1])));
+      for (var st = 0; st < n; st++) {
+        var px = Math.round(a[0] + (b[0] - a[0]) * st / n);
+        var py = Math.round(a[1] + (b[1] - a[1]) * st / n);
+        tot++;
+        var ok = 0;
+        for (var dy = -2; dy <= 2 && !ok; dy++) {
+          for (var dx = -2; dx <= 2; dx++) {
+            var xx = px + dx, yy = py + dy;
+            if (xx < 1 || yy < 1 || xx >= w - 1 || yy >= h - 1) continue;
+            if (edges.ucharPtr(yy, xx)[0] > 0) { ok = 1; break; }
+          }
+        }
+        if (ok) hit++;
+      }
+    }
+    return tot ? hit / tot : 0;
+  }
+
   function detectBoundary(video) {
     if (!cvReady || !video || !video.videoWidth) return null;
     var w = CFG.workW;
@@ -54,10 +102,12 @@
     cv.findContours(mask,maskContours,maskHier,cv.RETR_EXTERNAL,cv.CHAIN_APPROX_SIMPLE);
     var frame = w * h;
     var quads = [];
+    var bestArea = 0, bestIdx = -1, bestFromMask = false;
     for (var i = 0; i < contours.size()+maskContours.size(); i++) {
       var fromMask=i>=contours.size();
       var ct = fromMask?maskContours.get(i-contours.size()):contours.get(i);
       var area = cv.contourArea(ct);
+      if (area > bestArea && area >= 0.06 * frame) { bestArea = area; bestIdx = i; bestFromMask = fromMask; }
       if (area >= CFG.minArea * frame && area <= CFG.maxArea * frame) {
         var peri = cv.arcLength(ct, true);
         var ap = new cv.Mat();
@@ -107,6 +157,32 @@
       }
       ct.delete();
     }
+    /* Guidance needs a measurement of what is actually in the frame, not only
+     * of frames that already pass every gate. The largest page-sized contour is
+     * measured here; nothing measured here can ever be captured. */
+    var probe = null;
+    if (bestIdx >= 0) {
+      var bct = bestFromMask ? maskContours.get(bestIdx - contours.size()) : contours.get(bestIdx);
+      var box = cv.boundingRect(bct);
+      probe = { areaFrac: bestArea / frame, w: w, h: h,
+                cx: (box.x + box.width / 2) / w, cy: (box.y + box.height / 2) / h,
+                onBorder: (box.x <= CFG.borderPad || box.y <= CFG.borderPad ||
+                           box.x + box.width >= w - 1 - CFG.borderPad ||
+                           box.y + box.height >= h - 1 - CFG.borderPad) };
+      var hq = hullQuad(bct);
+      if (hq) {
+        var hc = centroid(hq);
+        probe.cx = hc[0] / w; probe.cy = hc[1] / h;
+        probe.rectErr = rectErrOf(hq);
+        probe.support = supportOf(hq, edges, w, h);
+        var pw = Math.hypot(hq[1][0]-hq[0][0], hq[1][1]-hq[0][1]);
+        var qw = Math.hypot(hq[2][0]-hq[3][0], hq[2][1]-hq[3][1]);
+        var ph = Math.hypot(hq[3][0]-hq[0][0], hq[3][1]-hq[0][1]);
+        var qh = Math.hypot(hq[2][0]-hq[1][0], hq[2][1]-hq[1][1]);
+        probe.tilt = Math.min(Math.min(pw, qw) / Math.max(pw, qw), Math.min(ph, qh) / Math.max(ph, qh));
+      }
+      bct.delete();
+    }
     var edgeDensity = cv.countNonZero(edges) / frame;
     src.delete(); gray.delete(); blur.delete(); edges.delete(); contours.delete(); hier.delete(); mask.delete(); maskContours.delete();maskHier.delete();kernel.delete();
     /* One page gives two contours, the outer and inner edge of the same
@@ -126,7 +202,7 @@
       }
       if (!same) distinct.push(q);
     }
-    return { quads: distinct, edgeDensity: edgeDensity, w: w, h: h };
+    return { quads: distinct, edgeDensity: edgeDensity, w: w, h: h, probe: probe };
   }
 
   /* ---------- straighten and crop with the four corners ---------- */
@@ -188,6 +264,44 @@
       return {points,w:r.w,h:r.h,area:q.areaFrac};
     }catch(e){return null;}
   }
+  /* One scan that returns both what may be captured (boundary, same gates as
+   * find) and what the frame looks like (probe), so guidance costs no extra work. */
+  function scan(video) {
+    if (!cvReady || !video || !video.videoWidth) return { boundary: null, probe: null, count: 0 };
+    try {
+      var r = detectBoundary(video);
+      if (!r) return { boundary: null, probe: null, count: 0 };
+      var qs = r.quads.filter(function (q) { return !q.onBorder; });
+      var boundary = null;
+      if (qs.length === 1) {
+        var pts = orderQuad(qs[0].quad);
+        if (new Set(pts.map(function (p) { return p.join(','); })).size === 4)
+          boundary = { points: pts, w: r.w, h: r.h, area: qs[0].areaFrac };
+      }
+      return { boundary: boundary, probe: r.probe, count: qs.length };
+    } catch (e) { return { boundary: null, probe: null, count: 0 }; }
+  }
+
+  /* One instruction, from the first measurement that is not yet good enough.
+   * Every line names a movement the reader can make; no line guesses distance
+   * from text or page size, and none asks the phone to be moved further away. */
+  function direct(p, count) {
+    // One page, every gate passed: nothing to change, so the capture may go ahead.
+    if (count === 1) return 'hold';
+    // More than one page boundary: ask for one page, not a direction.
+    if (count > 1) return 'one_page';
+    if (!p || p.areaFrac < 0.10) return 'plain';
+    var dx = p.cx - 0.5, dy = p.cy - 0.5;
+    // The largest error first: an off-centre page is the one thing that fixes most frames.
+    if (Math.abs(dx) > 0.105 && Math.abs(dx) >= Math.abs(dy)) return dx < 0 ? 'move_left' : 'move_right';
+    if (Math.abs(dy) > 0.105) return dy < 0 ? 'move_top' : 'move_bottom';
+    if (p.areaFrac < 0.30) return 'closer';
+    if (p.areaFrac > 0.92 || p.onBorder) return 'page_edges';
+    if (p.rectErr > 0.39 || (p.tilt && p.tilt < 0.73)) return 'tilt';
+    if (p.support < 0.65) return 'edges_unclear';
+    return 'page_edges';
+  }
+
   // Direction is based on a stable, credible quad, not pixel brightness.
   // "left" and "right" mean phone movement in the camera preview axes.
   function guidance(q){
@@ -238,5 +352,5 @@
       return straighten(shot,{points,w,h,area:qs[0].areaFrac});
     }catch(e){return null;}
   }
-  window.DocumentEdges={load:loadDetector,find,same,straighten,isolateStill,guidance,ready:()=>cvReady};
+  window.DocumentEdges={load:loadDetector,find,scan,direct,same,straighten,isolateStill,guidance,ready:()=>cvReady};
 })();
