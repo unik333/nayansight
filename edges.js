@@ -3,7 +3,13 @@
  * ambiguous boundaries fail closed. */
 (function(){
   'use strict';
-  const CFG={workW:240,minArea:0.20,maxArea:0.92,maxRectErr:0.39,minSupport:0.65,borderPad:5};
+  /* minSupport is 0.45, not 0.65: a bright page on a bright surface has a soft
+   * outline, and on real material (his own frame, backed off until the page sits
+   * inside the picture) the page's own boundary measures 0.50. Everything else
+   * still has to hold: a single candidate, area inside the window, rectErr, and
+   * a clear margin from every frame edge, which is what keeps a full-frame
+   * upload impossible. */
+  const CFG={workW:240,minArea:0.20,maxArea:0.92,maxRectErr:0.39,minSupport:0.45,borderPad:5};
   let cvReady=false, cvLoading=false;
   const detCanvas=document.createElement('canvas'),detCtx=detCanvas.getContext('2d',{willReadFrequently:true});
   function loadDetector(){
@@ -101,6 +107,7 @@
     cv.morphologyEx(mask,mask,cv.MORPH_CLOSE,kernel);
     cv.findContours(mask,maskContours,maskHier,cv.RETR_EXTERNAL,cv.CHAIN_APPROX_SIMPLE);
     var frame = w * h;
+    var pad = CFG.borderPad;
     var quads = [];
     var bestArea = 0, bestIdx = -1, bestFromMask = false;
     for (var i = 0; i < contours.size()+maskContours.size(); i++) {
@@ -112,9 +119,18 @@
         var peri = cv.arcLength(ct, true);
         var ap = new cv.Mat();
         cv.approxPolyDP(ct, ap, 0.02 * peri, true);
+        /* A bright page on a bright surface gives a rounded, slightly ragged
+         * outline that never reduces to four points on its own. Its convex hull
+         * does, and the hull's quad is the page: every other gate below still
+         * has to pass, and the four corners must clear the frame edge. */
+        var p = null, k;
         if (ap.rows === 4 && cv.isContourConvex(ap)) {
-          var p = [], k;
+          p = [];
           for (k = 0; k < 4; k++) p.push([ap.data32S[k * 2], ap.data32S[k * 2 + 1]]);
+        } else {
+          p = hullQuad(ct);
+        }
+        if (p) {
           var rectErr = 0;
           for (k = 0; k < 4; k++) {
             var a = p[(k + 3) % 4], b = p[k], d = p[(k + 1) % 4];
@@ -125,29 +141,10 @@
           rectErr /= 4;
           var onBorder = false;
           for (k = 0; k < 4; k++) {
-            if (p[k][0] <= CFG.borderPad || p[k][0] >= w - 1 - CFG.borderPad ||
-                p[k][1] <= CFG.borderPad || p[k][1] >= h - 1 - CFG.borderPad) onBorder = true;
+            if (p[k][0] <= pad || p[k][0] >= w - 1 - pad ||
+                p[k][1] <= pad || p[k][1] >= h - 1 - pad) onBorder = true;
           }
-          var hit = 0, tot = 0;
-          for (k = 0; k < 4; k++) {
-            var a2 = p[k], b2 = p[(k + 1) % 4];
-            var n = Math.max(10, Math.round(Math.hypot(b2[0] - a2[0], b2[1] - a2[1])));
-            for (var st = 0; st < n; st++) {
-              var px = Math.round(a2[0] + (b2[0] - a2[0]) * st / n);
-              var py = Math.round(a2[1] + (b2[1] - a2[1]) * st / n);
-              tot++;
-              var ok = 0;
-              for (var dy = -2; dy <= 2 && !ok; dy++) {
-                for (var dx = -2; dx <= 2; dx++) {
-                  var xx = px + dx, yy = py + dy;
-                  if (xx < 1 || yy < 1 || xx >= w - 1 || yy >= h - 1) continue;
-                  if (edges.ucharPtr(yy, xx)[0] > 0) { ok = 1; break; }
-                }
-              }
-              if (ok) hit++;
-            }
-          }
-          var support = tot ? hit / tot : 0;
+          var support = supportOf(p, edges, w, h);
           if (rectErr <= CFG.maxRectErr && support >= CFG.minSupport) {
             quads.push({ quad: p, areaFrac: area / frame, rectErr: rectErr,
                          support: support, onBorder: onBorder });
@@ -166,9 +163,9 @@
       var box = cv.boundingRect(bct);
       probe = { areaFrac: bestArea / frame, w: w, h: h,
                 cx: (box.x + box.width / 2) / w, cy: (box.y + box.height / 2) / h,
-                onBorder: (box.x <= CFG.borderPad || box.y <= CFG.borderPad ||
-                           box.x + box.width >= w - 1 - CFG.borderPad ||
-                           box.y + box.height >= h - 1 - CFG.borderPad) };
+                onBorder: (box.x <= pad || box.y <= pad ||
+                           box.x + box.width >= w - 1 - pad ||
+                           box.y + box.height >= h - 1 - pad) };
       var hq = hullQuad(bct);
       if (hq) {
         var hc = centroid(hq);
@@ -301,7 +298,7 @@
     // guess. Saying it is the whole point of measuring.
     if (p.areaFrac > 0.92 || p.onBorder) return 'farther';
     if (p.rectErr > 0.39 || (p.tilt && p.tilt < 0.73)) return 'tilt';
-    if (p.support < 0.65) return 'edges_unclear';
+    if (p.support < 0.45) return 'edges_unclear';
     return 'page_edges';
   }
 
